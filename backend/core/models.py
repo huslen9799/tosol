@@ -94,6 +94,18 @@ class Property(models.Model):
         return self.title
 
 
+class NearbySnapshot(models.Model):
+    property = models.OneToOneField(
+        Property,
+        on_delete=models.CASCADE,
+        related_name="nearby_snapshot",
+    )
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    result = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class PropertyImage(models.Model):
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name="images")
     image = models.ImageField(upload_to="properties/gallery/")

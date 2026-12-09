@@ -6,9 +6,14 @@
 """
 import logging
 import math
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import requests
 from django.core.cache import cache
+from django.db import close_old_connections
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -20,28 +25,30 @@ OVERPASS_URLS = [
     "https://overpass.private.coffee/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
-CACHE_TTL = 60 * 60 * 24  # 24 цаг ( давтамжтай харагдах газрууд шуурхай)
+CACHE_TTL = 60 * 60 * 24 * 7
+SNAPSHOT_MAX_AGE = timedelta(days=7)
 DEFAULT_RADIUS = 1500  # метр
 PER_CATEGORY = 3
-OVERPASS_TIMEOUT = 15  # Overpass query-ийн timeout (секунд)
-REQUESTS_TIMEOUT = 15  # mirror тус бүрийн HTTP timeout (секунд)
+OVERPASS_TIMEOUT = 10
+REQUESTS_TIMEOUT = 6
+_REFRESH_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="nearby")
+_REFRESH_LOCK = threading.Lock()
+_REFRESHING = set()
 
 
 class NearbyUnavailable(Exception):
     """Overpass API болон сүлжээний алдааг илэрхийлэх."""
 
 
-# Ангилал: key -> (харуулах нэр, Overpass-ийн node шүүлтүүр).
-# node-only (way/relation-г оруулдаггүй) -> Overpass хурдан хариулна.
-# OSM-д сургууль/цэцэрлэг/эмийн сан/буудал/дэлгүүр ихэнх нь node хэлбэртэй.
+# Ангилал: key -> (харуулах нэр, Overpass-ийн шүүлтүүр).
 CATEGORIES = {
-    "school": ("Сургууль", 'node["amenity"="school"]'),
-    "kindergarten": ("Цэцэрлэг", 'node["amenity"="kindergarten"]'),
-    "pharmacy": ("Эмийн сан", 'node["amenity"="pharmacy"]'),
-    "bus_stop": ("Автобусны буудал", 'node["highway"="bus_stop"]'),
+    "school": ("Сургууль", 'nwr["amenity"="school"]'),
+    "kindergarten": ("Цэцэрлэг", 'nwr["amenity"="kindergarten"]'),
+    "pharmacy": ("Эмийн сан", 'nwr["amenity"="pharmacy"]'),
+    "bus_stop": ("Автобусны буудал", 'nwr["highway"="bus_stop"]'),
     "shop": (
         "Дэлгүүр / худалдааны төв",
-        'node["shop"~"^(supermarket|mall|convenience|department_store)$"]',
+        'nwr["shop"~"^(supermarket|mall|convenience|department_store)$"]',
     ),
 }
 
@@ -97,7 +104,7 @@ def _build_query(latitude, longitude, radius):
     parts = []
     for _label, node_filter in CATEGORIES.values():
         parts.append(f"{node_filter}(around:{radius},{latitude},{longitude});")
-    return "[out:json][timeout:%d];(" % OVERPASS_TIMEOUT + "".join(parts) + ");out qt;"
+    return "[out:json][timeout:%d];(" % OVERPASS_TIMEOUT + "".join(parts) + ");out center;"
 
 
 def _fetch(latitude, longitude, radius):
@@ -122,50 +129,163 @@ def _fetch(latitude, longitude, radius):
     raise NearbyUnavailable("; ".join(errors))
 
 
-def nearby_amenities(latitude, longitude, radius=DEFAULT_RADIUS, per_category=PER_CATEGORY):
-    """Ангилал бүрийн хамгийн ойр газруудыг буцаана.
-
-    Үр дүн: {latitude, longitude, radius, categories: [
-        {key, label, places: [{name, distance, latitude, longitude}]}
-    ]}
-    """
-    cache_key = f"nearby:{round(latitude, 3)}:{round(longitude, 3)}:{radius}:{per_category}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
-
-    elements = _fetch(latitude, longitude, radius)
-
+def _group_elements(latitude, longitude, elements, radius, per_category):
     grouped = {key: [] for key in CATEGORIES}
     for element in elements:
-        tags = element.get("tags") or {}
-        category = _classify(tags)
-        if category is None:
-            continue
+        category = _classify(element.get("tags") or {})
         point = _element_point(element)
-        if point is None:
+        if category is None or point is None:
             continue
         lat, lon = point
-        distance = haversine(latitude, longitude, lat, lon)
-        grouped[category].append(
-            {
-                "name": _place_name(tags, category),
-                "distance": int(round(distance)),
-                "latitude": lat,
-                "longitude": lon,
-            }
-        )
-
-    categories = []
-    for key, (label, _node_filter) in CATEGORIES.items():
-        places = sorted(grouped[key], key=lambda item: item["distance"])[:per_category]
-        categories.append({"key": key, "label": label, "places": places})
-
-    result = {
+        grouped[category].append({
+            "name": _place_name(element.get("tags") or {}, category),
+            "distance": int(round(haversine(latitude, longitude, lat, lon))),
+            "latitude": lat,
+            "longitude": lon,
+        })
+    return {
         "latitude": latitude,
         "longitude": longitude,
         "radius": radius,
-        "categories": categories,
+        "categories": [
+            {
+                "key": key,
+                "label": label,
+                "places": sorted(grouped[key], key=lambda item: item["distance"])[
+                    :per_category
+                ],
+            }
+            for key, (label, _query) in CATEGORIES.items()
+        ],
     }
+
+
+def _refresh_snapshot(cache_key, property_id, latitude, longitude, radius, per_category):
+    with _REFRESH_LOCK:
+        if cache_key in _REFRESHING:
+            return
+        _REFRESHING.add(cache_key)
+
+    def refresh():
+        failure_key = f"{cache_key}:failure"
+        close_old_connections()
+        try:
+            result = _group_elements(
+                latitude,
+                longitude,
+                _fetch(latitude, longitude, radius),
+                radius,
+                per_category,
+            )
+            from .models import NearbySnapshot
+
+            NearbySnapshot.objects.update_or_create(
+                property_id=property_id,
+                defaults={"latitude": latitude, "longitude": longitude, "result": result},
+            )
+            cache.delete(failure_key)
+            cache.set(cache_key, result, CACHE_TTL)
+        except Exception as error:
+            cache.set(failure_key, True, 60)
+            logger.warning(
+                "Nearby background refresh failed for property %s: %s",
+                property_id,
+                error,
+            )
+        finally:
+            close_old_connections()
+            with _REFRESH_LOCK:
+                _REFRESHING.discard(cache_key)
+
+    _REFRESH_POOL.submit(refresh)
+
+
+def nearby_amenities(
+    latitude,
+    longitude,
+    radius=DEFAULT_RADIUS,
+    per_category=PER_CATEGORY,
+    property_id=None,
+    asynchronous=False,
+):
+    """Nearest amenities; persisted snapshots are served while revalidating."""
+    cache_key = f"nearby:{round(latitude, 5)}:{round(longitude, 5)}:{radius}:{per_category}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        if property_id is not None:
+            from .models import NearbySnapshot
+
+            snapshot = NearbySnapshot.objects.filter(property_id=property_id).first()
+            same_location = snapshot and (
+                round(snapshot.latitude, 5) == round(latitude, 5)
+                and round(snapshot.longitude, 5) == round(longitude, 5)
+            )
+            if not same_location:
+                NearbySnapshot.objects.update_or_create(
+                    property_id=property_id,
+                    defaults={
+                        "latitude": latitude,
+                        "longitude": longitude,
+                        "result": cached,
+                    },
+                )
+        return cached
+
+    if property_id is not None:
+        from .models import NearbySnapshot
+
+        snapshot = NearbySnapshot.objects.filter(property_id=property_id).first()
+        same_location = snapshot and (
+            round(snapshot.latitude, 5) == round(latitude, 5)
+            and round(snapshot.longitude, 5) == round(longitude, 5)
+        )
+        if same_location:
+            result = dict(snapshot.result)
+            fresh = snapshot.updated_at >= timezone.now() - SNAPSHOT_MAX_AGE
+            result["stale"] = not fresh
+            cache.set(cache_key, result, CACHE_TTL if fresh else 60)
+            if not fresh:
+                _refresh_snapshot(
+                    cache_key, property_id, latitude, longitude, radius, per_category
+                )
+            return result
+
+        if asynchronous:
+            failure_key = f"{cache_key}:failure"
+            if cache.get(failure_key):
+                return {
+                    "available": False,
+                    "reason": "unavailable",
+                    "latitude": latitude,
+                    "longitude": longitude,
+                    "radius": radius,
+                    "categories": [],
+                }
+            _refresh_snapshot(
+                cache_key, property_id, latitude, longitude, radius, per_category
+            )
+            return {
+                "available": False,
+                "reason": "loading",
+                "latitude": latitude,
+                "longitude": longitude,
+                "radius": radius,
+                "categories": [],
+            }
+
+    result = _group_elements(
+        latitude,
+        longitude,
+        _fetch(latitude, longitude, radius),
+        radius,
+        per_category,
+    )
     cache.set(cache_key, result, CACHE_TTL)
+    if property_id is not None:
+        from .models import NearbySnapshot
+
+        NearbySnapshot.objects.update_or_create(
+            property_id=property_id,
+            defaults={"latitude": latitude, "longitude": longitude, "result": result},
+        )
     return result

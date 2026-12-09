@@ -176,7 +176,12 @@ class PropertyViewSet(viewsets.ModelViewSet):
                 }
             )
         try:
-            data = nearby_amenities(latitude, longitude)
+            data = nearby_amenities(
+                latitude,
+                longitude,
+                property_id=listing.pk,
+                asynchronous=request.query_params.get("async") == "true",
+            )
         except NearbyUnavailable as error:
             logger.warning("Nearby lookup failed for property %s: %s", listing.pk, error)
             return Response(
@@ -190,7 +195,8 @@ class PropertyViewSet(viewsets.ModelViewSet):
                     "detail": str(error)[:500],
                 }
             )
-        data["available"] = True
+        if data.get("reason") != "loading":
+            data["available"] = True
         return Response(data)
 
     @action(detail=True, methods=["post", "delete"])

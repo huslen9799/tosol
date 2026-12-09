@@ -51,12 +51,67 @@ def _number_value(raw):
         return None
 
 
-def _price_constraint(text):
-    match = re.search(
-        r"(\d[\d,.\s]*)\s*(тэрбум|тэрб|terbum|сая|say|million|mln|мянга|мян|myanga|billion|bn|mn|[mbk])\b",
+def _nearby_request(text):
+    category_terms = {
+        "school": ("сургууль", "school", "surguuli"),
+        "kindergarten": ("цэцэрлэг", "kindergarten", "tsetserleg"),
+        "pharmacy": ("эмийн сан", "pharmacy", "emiiin san", "emiin san", "emiiin", "emiin"),
+        "bus_stop": ("автобусны буудал", "автобус", "bus stop", "busstop", "avtobus"),
+        "shop": ("дэлгүүр", "супермаркет", "худалдааны төв", "shop", "mall", "delguur", "supermarket"),
+    }
+    categories = [
+        key for key, terms in category_terms.items() if _mentions(text, terms)
+    ]
+    generic_nearby = _mentions(text, (
+        "ойр", "ойрхон", "ойр орчим", "үйлчилгээний газар", "nearby", "near",
+        "service", "services", "uilchilgee", "oir", "oirhon", "oyr", "oyrhon",
+        "uilchilgeenii gazar",
+    ))
+    if not categories and not generic_nearby:
+        return None
+
+    distance = re.search(
+        r"(\d+(?:[.,]\d+)?)\s*(км|km|километр|метр|meters?|meter|м)\b",
         text,
         re.I,
     )
+    radius = None
+    if distance:
+        value = float(distance.group(1).replace(",", "."))
+        radius = int(value * (1000 if distance.group(2).lower() in ("км", "km", "километр") else 1))
+    return {"categories": categories, "max_distance": radius}
+
+
+def _price_constraint(text, has_nearby_request=False):
+    units = (
+        "тэрбум|тэрб|terbum|сая|say|million|mln|мянга|мян|myanga|"
+        "billion|bn|mn|[bkm]"
+    )
+    matches = list(re.finditer(
+        rf"(\d[\d,.\s]*)\s*({units})\b",
+        text,
+        re.I,
+    ))
+    if has_nearby_request:
+        labeled_meter = next(
+            (
+                match
+                for match in matches
+                if match.group(2).lower() == "m"
+                and re.search(
+                    r"(?:үнэ|үнийн|price|une)\s*[:=]?\s*$",
+                    text[max(0, match.start() - 32):match.start()],
+                    re.I,
+                )
+            ),
+            None,
+        )
+        match = labeled_meter or next(
+            (candidate for candidate in matches if candidate.group(2).lower() != "m"),
+            None,
+        )
+    else:
+        match = matches[0] if matches else None
     has_price_label = re.search(
         r"(?:үнэ|үнийн|доод|хамгийн бага|minimum|min|price|une)", text, re.I
     ) is not None
@@ -141,7 +196,8 @@ def advise_about_properties(message, view):
     if listing_intent in ("sale", "rent"):
         filters["listing_type"] = listing_intent
 
-    price_constraint = _price_constraint(text)
+    nearby_request = _nearby_request(text)
+    price_constraint = _price_constraint(text, nearby_request is not None)
     if price_constraint is not None:
         price_key, price_value = price_constraint
         filters[price_key] = price_value
@@ -192,7 +248,10 @@ def advise_about_properties(message, view):
             "count": 0,
         }
 
-    if listing_intent is None:
+    has_property_constraints = any(
+        key in filters for key in ("rooms", "min_price", "max_price", "min_area", "property_type")
+    )
+    if listing_intent is None and not (nearby_request and has_property_constraints):
         location = f" {', '.join(matched_districts)} дүүргийн" if matched_districts else ""
         return {
             "answer": f"{location} байр хайхдаа худалдах уу, түрээслэх үү гэдгээ тодруулна уу. Жишээ: “ХУД-д 2 өрөө зарна” эсвэл “БЗД-д 2 өрөө түрээслүүлнэ.”",
@@ -201,7 +260,7 @@ def advise_about_properties(message, view):
             "count": 0,
         }
 
-    if len(filters) == 1:
+    if len(filters) == 1 and "listing_type" in filters:
         return {
             "answer": "Нарийвчлан хайхын тулд дүүрэг, төсөв, өрөөний тоо эсвэл талбайгаа нэмнэ үү. Жишээ: “ХУД-д 2 өрөө зарна, үнэ 170,000,000-аас дээш.”",
             "filters": {key: str(value) for key, value in filters.items()},
@@ -234,13 +293,15 @@ def advise_about_properties(message, view):
         summary.append(f"{filters['min_price']:,.0f}₮-с дээш")
     if filters.get("max_price") is not None:
         summary.append(f"{filters['max_price']:,.0f}₮ хүртэл")
-    if filters["listing_type"] == "rent":
+    if filters.get("listing_type") == "rent":
         summary.append("түрээс")
     answer = (
         f"{' · '.join(summary)} нөхцөлөөр {count} зар олдлоо. Үр дүнг үнэ өсөхөөр эрэмбэллээ."
         if count
         else "Эдгээр нөхцөлд тохирох зар одоогоор алга. Төсөв, дүүрэг эсвэл өрөөний тоогоо өөрчлөөд дахин хайгаарай."
     )
+    if nearby_request and count:
+        answer += " Ойр үйлчилгээний мэдээллийг зар бүрээр шалгаж байна."
     return {
         "answer": answer,
         "filters": {
@@ -249,4 +310,5 @@ def advise_about_properties(message, view):
         },
         "results": view.get_serializer(results, many=True).data,
         "count": count,
+        "nearby_request": nearby_request,
     }

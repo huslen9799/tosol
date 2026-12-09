@@ -149,23 +149,24 @@ class ApiClient {
 
   Future<Map<String, dynamic>> askPropertyAdvisor(String message) async =>
       await request(
-            'POST',
-            'properties/ai_advisor/',
-            body: {'message': message},
-            timeout: const Duration(seconds: 45),
-          )
-          as Map<String, dynamic>;
+        'POST',
+        'properties/ai_advisor/',
+        body: {'message': message},
+        timeout: const Duration(seconds: 45),
+      ) as Map<String, dynamic>;
 
   Future<Property> property(int id) async => Property.fromJson(
     await request('GET', 'properties/$id/') as Map<String, dynamic>,
   );
-  Future<NearbyResult> nearby(int id) async => NearbyResult.fromJson(
-    await request(
-      'GET',
-      'properties/$id/nearby/',
-      timeout: const Duration(seconds: 45),
-    ) as Map<String, dynamic>,
-  );
+  Future<NearbyResult> nearby(int id, {bool asynchronous = false}) async =>
+      NearbyResult.fromJson(
+        await request(
+          'GET',
+          'properties/$id/nearby/',
+          query: asynchronous ? {'async': 'true'} : null,
+          timeout: Duration(seconds: asynchronous ? 8 : 45),
+        ) as Map<String, dynamic>,
+      );
 
   Future<List<PropertyComment>> comments(int id) async {
     final data = await request(
@@ -179,11 +180,8 @@ class ApiClient {
 
   Future<PropertyComment> addComment(int id, String text) async =>
       PropertyComment.fromJson(
-        await request(
-          'POST',
-          'properties/$id/comments/',
-          body: {'text': text},
-        ) as Map<String, dynamic>,
+        await request('POST', 'properties/$id/comments/', body: {'text': text})
+            as Map<String, dynamic>,
       );
 
   Future<void> deleteComment(int id, int commentId) =>
@@ -203,6 +201,7 @@ class ApiClient {
       isLiked: data['is_liked'] == true,
     );
   }
+
   Future<Property> saveProperty(Map<String, dynamic> body, {int? id}) async =>
       Property.fromJson(
         await request(

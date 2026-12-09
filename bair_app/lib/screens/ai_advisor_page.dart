@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/property.dart';
+import '../models/nearby_place.dart';
 import '../services/app_store.dart';
 import '../widgets/property_card.dart';
 
@@ -8,7 +11,17 @@ class _AdvisorReply {
   final String question;
   final String text;
   final List<Property> properties;
-  const _AdvisorReply(this.text, [this.properties = const [], this.question = '']);
+  final bool showNearby;
+  final List<String> nearbyCategories;
+  final int? maxNearbyDistance;
+  const _AdvisorReply(
+    this.text, {
+    this.properties = const [],
+    this.question = '',
+    this.showNearby = false,
+    this.nearbyCategories = const [],
+    this.maxNearbyDistance,
+  });
 }
 
 class AiAdvisorPage extends StatefulWidget {
@@ -26,6 +39,9 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
       'Сайн байна уу! Төсөв, дүүрэг, өрөөний тоо эсвэл хүсэж буй байрны төрлөө бичээрэй. Тохирох заруудыг хайж өгье.',
     ),
   ];
+  final Map<int, NearbyResult> nearbyResults = {};
+  final Set<int> nearbyLoading = {};
+  final Set<int> nearbyFailed = {};
   bool loading = false;
 
   Future<void> ask([String? suggestion]) async {
@@ -36,14 +52,40 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
       loading = true;
     });
     try {
-      final data = await AppScope.read(context).api.askPropertyAdvisor(question);
+      final data = await AppScope.read(context).api
+          .askPropertyAdvisor(question);
       final properties = (data['results'] as List? ?? [])
           .map((item) => Property.fromJson(item as Map<String, dynamic>))
           .toList();
+      final nearbyRequest = data['nearby_request'] as Map<String, dynamic>?;
+      final nearbyCategories = (nearbyRequest?['categories'] as List? ?? [])
+          .cast<String>();
+      final maxNearbyDistance = (nearbyRequest?['max_distance'] as num?)
+          ?.toInt();
       if (!mounted) return;
-      setState(() => replies.add(_AdvisorReply('${data['answer']}', properties, question)));
+      setState(() {
+        replies.add(
+          _AdvisorReply(
+            '${data['answer']}',
+            properties: properties,
+            question: question,
+            showNearby: nearbyRequest != null,
+            nearbyCategories: nearbyCategories,
+            maxNearbyDistance: maxNearbyDistance,
+          ),
+        );
+      });
+      if (nearbyRequest != null) {
+        for (final property in properties) {
+          unawaited(loadNearby(property));
+        }
+      }
     } catch (error) {
-      if (mounted) setState(() => replies.add(_AdvisorReply('$error', const [], question)));
+      if (mounted) {
+        setState(
+          () => replies.add(_AdvisorReply('$error', question: question)),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => loading = false);
@@ -58,6 +100,126 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
         });
       }
     }
+  }
+
+  Future<void> loadNearby(Property property) async {
+    final store = AppScope.read(context);
+    final cached = store.cachedNearby(property.id);
+    if (cached != null && cached.available) {
+      if (mounted) setState(() => nearbyResults[property.id] = cached);
+      return;
+    }
+    if (!nearbyLoading.add(property.id)) return;
+    setState(() => nearbyFailed.remove(property.id));
+    try {
+      for (var attempt = 0; attempt < 18; attempt++) {
+        final result = await store.api.nearby(property.id, asynchronous: true);
+        if (result.available) {
+          store.cacheNearby(property.id, result);
+          if (mounted) setState(() => nearbyResults[property.id] = result);
+          return;
+        }
+        if (result.reason != 'loading') {
+          store.cacheNearby(property.id, result);
+          if (mounted) setState(() => nearbyResults[property.id] = result);
+          break;
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+      if (mounted) setState(() => nearbyFailed.add(property.id));
+    } catch (_) {
+      if (mounted) setState(() => nearbyFailed.add(property.id));
+    } finally {
+      nearbyLoading.remove(property.id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  NearbyResult? nearbyFor(Property property) =>
+      nearbyResults[property.id] ??
+      AppScope.read(context).cachedNearby(property.id);
+
+  bool matchesNearbyDistance(Property property, _AdvisorReply reply) {
+    final radius = reply.maxNearbyDistance;
+    if (radius == null) return true;
+    final result = nearbyFor(property);
+    if (result == null ||
+        nearbyLoading.contains(property.id) ||
+        !result.available) {
+      return true;
+    }
+    final categories = result.categories.where(
+      (category) =>
+          reply.nearbyCategories.isEmpty ||
+          reply.nearbyCategories.contains(category.key),
+    );
+    return categories.any(
+      (category) =>
+          category.nearest != null && category.nearest!.distance <= radius,
+    );
+  }
+
+  Widget nearbyInfo(Property property, _AdvisorReply reply) {
+    if (nearbyLoading.contains(property.id)) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 8),
+            Text('Хамгийн ойр үйлчилгээг хайж байна…'),
+          ],
+        ),
+      );
+    }
+    final result = nearbyFor(property);
+    if (nearbyFailed.contains(property.id) ||
+        result == null ||
+        !result.available) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: TextButton.icon(
+          onPressed: () => unawaited(loadNearby(property)),
+          icon: const Icon(Icons.refresh, size: 17),
+          label: Text(
+            result?.reason == 'no_coordinates'
+                ? 'Байршлын координатгүй тул ойр газрыг тогтоож чадсангүй.'
+                : 'Ойр үйлчилгээ түр олдсонгүй. Дахин хайх',
+          ),
+        ),
+      );
+    }
+    final categories = result.categories.where((category) {
+      final requested =
+          reply.nearbyCategories.isEmpty ||
+          reply.nearbyCategories.contains(category.key);
+      final inRange =
+          reply.maxNearbyDistance == null ||
+          (category.nearest != null &&
+              category.nearest!.distance <= reply.maxNearbyDistance!);
+      return requested && inRange && category.nearest != null;
+    });
+    final lines = categories.map((category) {
+      final place = category.nearest!;
+      return '${category.label}: ${place.name} • ${place.distanceLabel}';
+    }).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: Text(
+        lines.isEmpty
+            ? 'Ойр үйлчилгээ энэ радиуст олдсонгүй.'
+            : lines.join('\n'),
+        style: TextStyle(
+          fontSize: 12,
+          height: 1.4,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
   }
 
   @override
@@ -93,6 +255,32 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
                       );
                     }
                     final reply = replies[index];
+                    final visibleProperties = reply.properties
+                        .where(
+                          (property) => matchesNearbyDistance(property, reply),
+                        )
+                        .toList();
+                    final pendingNearby = reply.properties.any(
+                      (property) => nearbyLoading.contains(property.id),
+                    );
+                    final confirmedNearby = reply.maxNearbyDistance == null
+                        ? visibleProperties.length
+                        : visibleProperties.where((property) {
+                            final result = nearbyFor(property);
+                            if (result == null || !result.available) {
+                              return false;
+                            }
+                            return result.categories.any(
+                              (category) =>
+                                  (reply.nearbyCategories.isEmpty ||
+                                      reply.nearbyCategories.contains(
+                                        category.key,
+                                      )) &&
+                                  category.nearest != null &&
+                                  category.nearest!.distance <=
+                                      reply.maxNearbyDistance!,
+                            );
+                          }).length;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 18),
                       child: Column(
@@ -111,14 +299,18 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
                                 child: Text(
                                   reply.question,
                                   style: TextStyle(
-                                    color: Theme.of(context).colorScheme.onPrimary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onPrimary,
                                   ),
                                 ),
                               ),
                             ),
                           DecoratedBox(
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.secondaryContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .secondaryContainer,
                               borderRadius: BorderRadius.circular(18),
                             ),
                             child: Padding(
@@ -126,14 +318,46 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
                               child: Text(reply.text),
                             ),
                           ),
-                          if (reply.properties.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            ...reply.properties.map(
-                              (property) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: PropertyCard(property: property, compact: true),
+                          if (reply.showNearby &&
+                              reply.maxNearbyDistance != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                pendingNearby
+                                    ? '${reply.maxNearbyDistance} м доторх үйлчилгээг шалгаж байна…'
+                                    : '${reply.maxNearbyDistance} м дотор баталгаажсан $confirmedNearby байр',
                               ),
                             ),
+                          if (reply.showNearby &&
+                              reply.properties.isNotEmpty &&
+                              pendingNearby)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: LinearProgressIndicator(),
+                            ),
+                          if (reply.properties.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            if (visibleProperties.isEmpty && !pendingNearby)
+                              const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: Text('Энэ зайд тохирох байр олдсонгүй.'),
+                              )
+                            else
+                              ...visibleProperties.map(
+                                (property) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: Column(
+                                    children: [
+                                      PropertyCard(
+                                        property: property,
+                                        compact: true,
+                                      ),
+                                      if (reply.showNearby)
+                                        nearbyInfo(property, reply),
+                                    ],
+                                  ),
+                                ),
+                              ),
                           ],
                         ],
                       ),
@@ -151,13 +375,21 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
                         label: const Text('Хан-Уулд 2 өрөө, 200 сая хүртэл'),
                         onPressed: loading
                             ? null
-                            : () => ask('Хан-Уулд 2 өрөө, 200 сая хүртэл байр авна'),
+                            : () => ask(
+                                'Хан-Уулд 2 өрөө, 200 сая хүртэл байр авна',
+                              ),
                       ),
                       ActionChip(
                         label: const Text('3 өрөө байр түрээслүүлнэ'),
                         onPressed: loading
                             ? null
                             : () => ask('3 өрөө байр түрээслүүлнэ'),
+                      ),
+                      ActionChip(
+                        label: const Text('SHD 2 өрөө • эмийн сан 100м'),
+                        onPressed: loading
+                            ? null
+                            : () => ask('SHD 2 өрөө, ойрхон эмийн сан 100м'),
                       ),
                     ],
                   ),
