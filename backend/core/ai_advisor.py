@@ -75,12 +75,15 @@ def advise_about_properties(message, view):
     if area:
         filters["min_area"] = Decimal(area.group(1).replace(",", "."))
 
-    districts = list(District.objects.order_by("-name"))
+    # Listing rows may have district names even when the discovery District
+    # table has not been seeded. Recognize canonical UB districts independently.
+    district_names = set(DISTRICT_ALIASES)
+    district_names.update(District.objects.values_list("name", flat=True))
     matched_districts = []
-    for district in districts:
-        aliases = DISTRICT_ALIASES.get(district.name, ())
-        if any(_district_name_matches(text, name) for name in (district.name, *aliases)):
-            matched_districts.append(district.name)
+    for district_name in sorted(district_names, key=len, reverse=True):
+        aliases = DISTRICT_ALIASES.get(district_name, ())
+        if any(_district_name_matches(text, name) for name in (district_name, *aliases)):
+            matched_districts.append(district_name)
     if matched_districts:
         filters["districts"] = matched_districts
 
