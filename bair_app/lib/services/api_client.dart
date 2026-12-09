@@ -158,15 +158,20 @@ class ApiClient {
   Future<Property> property(int id) async => Property.fromJson(
     await request('GET', 'properties/$id/') as Map<String, dynamic>,
   );
-  Future<NearbyResult> nearby(int id, {bool asynchronous = false}) async =>
-      NearbyResult.fromJson(
-        await request(
-          'GET',
-          'properties/$id/nearby/',
-          query: asynchronous ? {'async': 'true'} : null,
-          timeout: Duration(seconds: asynchronous ? 8 : 45),
-        ) as Map<String, dynamic>,
-      );
+  Future<NearbyResult> nearby(
+    int id, {
+    bool asynchronous = false,
+    bool retry = false,
+  }) async => NearbyResult.fromJson(
+    await request(
+      'GET',
+      'properties/$id/nearby/',
+      query: asynchronous
+          ? {'async': 'true', if (retry) 'retry': 'true'}
+          : null,
+      timeout: Duration(seconds: asynchronous ? 8 : 45),
+    ) as Map<String, dynamic>,
+  );
 
   Future<List<PropertyComment>> comments(int id) async {
     final data = await request(

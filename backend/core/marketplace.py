@@ -181,6 +181,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
                 longitude,
                 property_id=listing.pk,
                 asynchronous=request.query_params.get("async") == "true",
+                retry=request.query_params.get("retry") == "true",
             )
         except NearbyUnavailable as error:
             logger.warning("Nearby lookup failed for property %s: %s", listing.pk, error)

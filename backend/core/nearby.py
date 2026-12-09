@@ -207,6 +207,7 @@ def nearby_amenities(
     per_category=PER_CATEGORY,
     property_id=None,
     asynchronous=False,
+    retry=False,
 ):
     """Nearest amenities; persisted snapshots are served while revalidating."""
     cache_key = f"nearby:{round(latitude, 5)}:{round(longitude, 5)}:{radius}:{per_category}"
@@ -252,7 +253,9 @@ def nearby_amenities(
 
         if asynchronous:
             failure_key = f"{cache_key}:failure"
-            if cache.get(failure_key):
+            if retry:
+                cache.delete(failure_key)
+            elif cache.get(failure_key):
                 return {
                     "available": False,
                     "reason": "unavailable",
