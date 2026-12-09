@@ -147,6 +147,15 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> askPropertyAdvisor(String message) async =>
+      await request(
+            'POST',
+            'properties/ai_advisor/',
+            body: {'message': message},
+            timeout: const Duration(seconds: 45),
+          )
+          as Map<String, dynamic>;
+
   Future<Property> property(int id) async => Property.fromJson(
     await request('GET', 'properties/$id/') as Map<String, dynamic>,
   );

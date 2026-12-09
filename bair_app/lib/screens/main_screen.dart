@@ -8,6 +8,7 @@ import 'home_page.dart';
 import 'property_page.dart';
 import 'property_form_page.dart';
 import 'profile_page.dart';
+import 'ai_advisor_page.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -51,8 +52,9 @@ class _MainScreenState extends State<MainScreen> {
                   for (final tab in [
                     (0, 'Нүүр'),
                     (1, 'Байр хайх'),
-                    (2, 'Хадгалсан'),
-                    (3, 'Профайл'),
+                    (2, 'AI зөвлөх'),
+                    (3, 'Хадгалсан'),
+                    (4, 'Профайл'),
                   ])
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: 6),
@@ -97,6 +99,7 @@ class _MainScreenState extends State<MainScreen> {
                   children: [
                     HomePage(),
                     PropertyPage(),
+                    AiAdvisorPage(),
                     store.loggedIn
                         ? PropertyPage(saved: true)
                         : EmptyState(
@@ -144,6 +147,11 @@ class _MainScreenState extends State<MainScreen> {
                   icon: Icon(Icons.search),
                   selectedIcon: Icon(Icons.manage_search),
                   label: 'Хайх',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.auto_awesome_outlined),
+                  selectedIcon: Icon(Icons.auto_awesome),
+                  label: 'AI зөвлөх',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.favorite_border),

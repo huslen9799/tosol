@@ -11,12 +11,13 @@ from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, serializers
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import APIException, PermissionDenied
-from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly, BasePermission, SAFE_METHODS
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAuthenticatedOrReadOnly, BasePermission, SAFE_METHODS
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from .models import Property, PropertyImage, Favorite, PropertyComment, PropertyCommentLike
 from .serializers import PropertySerializer, PropertyImageSerializer, PropertyCommentSerializer, UserSerializer
 from .nearby import nearby_amenities, NearbyUnavailable
+from .ai_advisor import advise_about_properties
 
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,10 @@ class PropertyViewSet(viewsets.ModelViewSet):
         queryset = self.get_queryset()
         page = self.paginate_queryset(queryset)
         return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @action(detail=False, methods=["post"], permission_classes=[AllowAny])
+    def ai_advisor(self, request):
+        return Response(advise_about_properties(request.data.get("message", ""), self))
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
