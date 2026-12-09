@@ -68,14 +68,16 @@ def advise_about_properties(message, view):
 
     normalized_text = _normalize_name(text)
     districts = list(District.objects.order_by("-name"))
+    matched_districts = []
     for district in districts:
         aliases = DISTRICT_ALIASES.get(district.name, ())
         if any(
             _normalize_name(name) in normalized_text
             for name in (district.name, *aliases)
         ):
-            filters["district"] = district.name
-            break
+            matched_districts.append(district.name)
+    if matched_districts:
+        filters["districts"] = matched_districts
 
     property_types = {
         "house": ("хаус", "хашаа байшин", "байшин"),
@@ -97,9 +99,11 @@ def advise_about_properties(message, view):
 
     query_filters = {
         key: value for key, value in filters.items()
-        if key not in ("max_price", "min_area")
+        if key not in ("max_price", "min_area", "districts")
     }
     queryset = view.get_queryset().filter(**query_filters)
+    if matched_districts:
+        queryset = queryset.filter(district__in=matched_districts)
     if budget is not None:
         queryset = queryset.filter(price__lte=budget)
     if filters.get("min_area") is not None:
@@ -108,8 +112,8 @@ def advise_about_properties(message, view):
     count = queryset.count()
     results = list(queryset[:8])
     summary = []
-    if filters.get("district"):
-        summary.append(filters["district"])
+    if matched_districts:
+        summary.append(", ".join(matched_districts))
     if filters.get("rooms"):
         summary.append(f"{filters['rooms']} өрөө")
     if budget is not None:
