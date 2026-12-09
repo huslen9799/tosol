@@ -7,6 +7,25 @@ from rest_framework.exceptions import ValidationError
 from .models import District
 
 
+DISTRICT_ALIASES = {
+    "Баянзүрх": ("бзд", "bayanzurkh", "bayanzurkh district"),
+    "Хан-Уул": ("худ", "хан уул", "khan uul", "khanuul", "khan-uul"),
+    "Сүхбаатар": ("сбд", "sukhbaatar", "sukhbaatar district"),
+    "Баянгол": ("бгд", "bayangol", "bayangol district"),
+    "Чингэлтэй": ("чд", "chingeltei", "chingeltei district"),
+    "Сонгинохайрхан": (
+        "схд", "сонгино хайрхан", "songino khairkhan", "songinokhairkhan",
+    ),
+    "Налайх": ("нал дүүрэг", "nalaikh", "nalaih"),
+    "Багануур": ("бн дүүрэг", "baganuur"),
+    "Багахангай": ("бхд", "bagakhangai"),
+}
+
+
+def _normalize_name(value):
+    return re.sub(r"[\W_]", "", value.casefold(), flags=re.UNICODE)
+
+
 def _budget(text):
     match = re.search(r"(\d[\d,.\s]*)\s*(тэрбум|тэрб|сая|мянга|мян)", text, re.I)
     if not match:
@@ -47,8 +66,14 @@ def advise_about_properties(message, view):
     if area:
         filters["min_area"] = Decimal(area.group(1).replace(",", "."))
 
-    for district in District.objects.order_by("-name"):
-        if district.name.lower() in text:
+    normalized_text = _normalize_name(text)
+    districts = list(District.objects.order_by("-name"))
+    for district in districts:
+        aliases = DISTRICT_ALIASES.get(district.name, ())
+        if any(
+            _normalize_name(name) in normalized_text
+            for name in (district.name, *aliases)
+        ):
             filters["district"] = district.name
             break
 
