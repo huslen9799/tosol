@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'map_tile.dart';
+import 'district_boundary.dart';
 
 class MapPoint {
   final double latitude, longitude;
@@ -33,6 +34,8 @@ class LocationMap extends StatefulWidget {
   final ValueChanged<MapPoint>? onSelect;
   final ValueChanged<String>? onBoundsChanged;
   final Widget Function(String url)? tileBuilder;
+  final DistrictBoundary? districtBoundary;
+  final int initialZoom;
   const LocationMap({
     super.key,
     this.initialCenter = const MapPoint(47.9185, 106.9177),
@@ -40,6 +43,8 @@ class LocationMap extends StatefulWidget {
     this.onSelect,
     this.onBoundsChanged,
     this.tileBuilder,
+    this.districtBoundary,
+    this.initialZoom = 13,
   });
   @override
   State<LocationMap> createState() => _LocationMapState();
@@ -78,6 +83,8 @@ class _LocationMapState extends State<LocationMap> {
   void initState() {
     super.initState();
     center = widget.initialCenter;
+    zoom = widget.initialZoom;
+    gestureZoom = widget.initialZoom;
   }
 
   Offset project(MapPoint p) {
@@ -201,12 +208,39 @@ class _LocationMapState extends State<LocationMap> {
                     color: Theme.of(context)
                         .colorScheme
                         .surfaceContainerHighest,
-                    child: Stack(children: tiles),
+                    child: Stack(
+                      children: [
+                        ...tiles,
+                        if (widget.districtBoundary != null)
+                          CustomPaint(
+                            size: size,
+                            painter: _DistrictBoundaryPainter(
+                              widget.districtBoundary!.outerRings
+                                  .map(
+                                    (ring) => ring
+                                        .map(
+                                          (point) =>
+                                              project(
+                                                MapPoint(
+                                                  point.latitude,
+                                                  point.longitude,
+                                                ),
+                                              ) -
+                                              origin,
+                                        )
+                                        .toList(),
+                                  )
+                                  .toList(),
+                              Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-for (final pin in widget.pins)
+            for (final pin in widget.pins)
               Positioned(
                 left: project(pin.point).dx - origin.dx - 22,
                 top: project(pin.point).dy - origin.dy - 44,
@@ -302,37 +336,144 @@ for (final pin in widget.pins)
   );
 }
 
+class _DistrictBoundaryPainter extends CustomPainter {
+  final List<List<Offset>> rings;
+  final Color color;
+  const _DistrictBoundaryPainter(this.rings, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fill = Paint()
+      ..color = color.withAlpha(32)
+      ..style = PaintingStyle.fill;
+    final outline = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5;
+    for (final ring in rings) {
+      if (ring.length < 3) continue;
+      final path = Path()..moveTo(ring.first.dx, ring.first.dy);
+      for (final point in ring.skip(1)) {
+        path.lineTo(point.dx, point.dy);
+      }
+      path.close();
+      canvas.drawPath(path, fill);
+      canvas.drawPath(path, outline);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DistrictBoundaryPainter oldDelegate) =>
+      oldDelegate.rings != rings || oldDelegate.color != color;
+}
+
 class LocationPickerPage extends StatefulWidget {
   final MapPoint? initialPoint;
-  const LocationPickerPage({super.key, this.initialPoint});
+  final String district;
+  const LocationPickerPage({
+    super.key,
+    this.initialPoint,
+    required this.district,
+  });
   @override
   State<LocationPickerPage> createState() => _LocationPickerPageState();
 }
 
 class _LocationPickerPageState extends State<LocationPickerPage> {
   MapPoint? point;
+  DistrictBoundary? boundary;
+  bool boundaryLoading = true;
+  String? boundaryError;
+
   @override
   void initState() {
     super.initState();
     point = widget.initialPoint;
+    loadBoundary();
+  }
+
+  Future<void> loadBoundary() async {
+    setState(() {
+      boundaryLoading = true;
+      boundaryError = null;
+    });
+    try {
+      final boundaries = await DistrictBoundary.loadAll();
+      final result = boundaries[widget.district];
+      if (!mounted) return;
+      setState(() {
+        boundary = result;
+        if (point != null &&
+            (result == null ||
+                !result.contains(point!.latitude, point!.longitude))) {
+          point = null;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => boundaryError = 'Дүүргийн хил ачаалсангүй.');
+    } finally {
+      if (mounted) setState(() => boundaryLoading = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Байрны байршил сонгох')),
+    appBar: AppBar(title: Text('Байршил сонгох • ${widget.district}')),
     body: Column(
       children: [
         Padding(
           padding: EdgeInsets.all(16),
           child: Text(
-            'Газрын зургийг хөдөлгөж, байрныхаа цэгийг дарж сонгоно уу.',
+            'Газрын зураг дээр сонгосон дүүргийн хүрээн доторх цэгийг сонгоно уу.',
           ),
         ),
         Expanded(
-          child: LocationMap(
-            initialCenter: point ?? MapPoint(47.9185, 106.9177),
-            onSelect: (p) => setState(() => point = p),
-            pins: [if (point != null) MapPin(point!, 'Сонгосон цэг')],
+          child: boundaryLoading
+              ? Center(child: CircularProgressIndicator())
+              : boundary == null
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(boundaryError ?? 'Энэ дүүргийн хил олдсонгүй.'),
+                      TextButton(
+                        onPressed: loadBoundary,
+                        child: Text('Дахин оролдох'),
+                      ),
+                    ],
+                  ),
+                )
+              : LocationMap(
+                  key: ValueKey(widget.district),
+                  initialCenter:
+                      point ??
+                      MapPoint(
+                        boundary!.center.latitude,
+                        boundary!.center.longitude,
+                      ),
+                  initialZoom: 10,
+                  districtBoundary: boundary,
+                  onSelect: (p) {
+                    if (!boundary!.contains(p.latitude, p.longitude)) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            '${widget.district} дүүргийн хил дотор цэг сонгоно уу.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    setState(() => point = p);
+                  },
+                  pins: [if (point != null) MapPin(point!, 'Сонгосон цэг')],
+                ),
+        ),
+        Padding(
+          padding: EdgeInsets.only(bottom: 4),
+          child: Text(
+            'Дүүргийн хил: eBarilga Geoportal',
+            style: TextStyle(fontSize: 11),
           ),
         ),
         SafeArea(
@@ -340,7 +481,7 @@ class _LocationPickerPageState extends State<LocationPickerPage> {
           child: Padding(
             padding: EdgeInsets.all(16),
             child: FilledButton(
-              onPressed: point == null
+              onPressed: point == null || boundaryLoading || boundary == null
                   ? null
                   : () => Navigator.pop(context, point),
               child: Text('Энэ байршлыг сонгох'),

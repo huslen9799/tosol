@@ -7,6 +7,7 @@ import '../models/property.dart';
 import '../services/app_store.dart';
 import '../widgets/property_card.dart';
 import '../widgets/location_map.dart';
+import '../widgets/district_boundary.dart';
 
 class PropertyFormPage extends StatefulWidget {
   final Property? property;
@@ -193,6 +194,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     setState(() => saving = true);
     bool saved = false;
     try {
+      if (mapPoint != null) {
+        final boundary = (await DistrictBoundary.loadAll())[district];
+        if (boundary == null ||
+            !boundary.contains(mapPoint!.latitude, mapPoint!.longitude)) {
+          throw 'Сонгосон цэг $district дүүргийн хилээс гадуур байна. Газрын зураг дээр цэгээ дахин сонгоно уу.';
+        }
+      }
       final body = <String, dynamic>{
         for (final e in fields.entries) e.key: e.value.text.trim(),
         'listing_type': listingType,
@@ -395,8 +403,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
                   onChanged: saving
                       ? null
                       : (v) {
+                          final selectedDistrict = v!;
                           setState(() {
-                            district = v!;
+                            if (district != selectedDistrict) mapPoint = null;
+                            district = selectedDistrict;
                             complexId = null;
                             complexes = [];
                           });
@@ -467,8 +477,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
                           final point = await Navigator.push<MapPoint>(
                             context,
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  LocationPickerPage(initialPoint: mapPoint),
+                              builder: (_) => LocationPickerPage(
+                                initialPoint: mapPoint,
+                                district: district,
+                              ),
                             ),
                           );
                           if (point != null && mounted) {
