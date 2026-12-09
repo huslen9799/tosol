@@ -8,17 +8,17 @@ from .models import District
 
 
 DISTRICT_ALIASES = {
-    "Баянзүрх": ("бзд", "bayanzurkh", "bayanzurkh district"),
-    "Хан-Уул": ("худ", "хан уул", "khan uul", "khanuul", "khan-uul"),
-    "Сүхбаатар": ("сбд", "sukhbaatar", "sukhbaatar district"),
-    "Баянгол": ("бгд", "bayangol", "bayangol district"),
-    "Чингэлтэй": ("чд", "chingeltei", "chingeltei district"),
+    "Баянзүрх": ("бзд", "bayanzurkh", "bayanzurh", "baynzurkh", "bzd"),
+    "Хан-Уул": ("худ", "хан уул", "khan uul", "khanuul", "khan-uul", "hanuul", "hud"),
+    "Сүхбаатар": ("сбд", "sukhbaatar", "sukhbaatar district", "suhbaatar", "sbd"),
+    "Баянгол": ("бгд", "bayangol", "bayangol district", "bgd"),
+    "Чингэлтэй": ("чд", "chingeltei", "chingeltei district", "chingeltei", "chd"),
     "Сонгинохайрхан": (
-        "схд", "сонгино хайрхан", "songino khairkhan", "songinokhairkhan",
+        "схд", "сонгино хайрхан", "songino khairkhan", "songinokhairkhan", "songinohairhan", "shd",
     ),
-    "Налайх": ("нал дүүрэг", "nalaikh", "nalaih"),
-    "Багануур": ("бн дүүрэг", "baganuur"),
-    "Багахангай": ("бхд", "bagakhangai"),
+    "Налайх": ("нал дүүрэг", "nalaikh", "nalaih", "nalai", "nd"),
+    "Багануур": ("бн дүүрэг", "baganuur", "bgn", "bn"),
+    "Багахангай": ("бхд", "bagakhangai", "bagahangai", "bhd"),
 }
 
 
@@ -36,7 +36,11 @@ def _district_name_matches(text, name):
 
 
 def _budget(text):
-    match = re.search(r"(\d[\d,.\s]*)\s*(тэрбум|тэрб|сая|мянга|мян)", text, re.I)
+    match = re.search(
+        r"(\d[\d,.\s]*)\s*(тэрбум|тэрб|terbum|тэрб|сая|say|million|mln|мянга|мян|myanga|billion|bn|mn|[mbk])\b",
+        text,
+        re.I,
+    )
     if not match:
         return None
     raw_amount = match.group(1).replace(" ", "")
@@ -46,7 +50,12 @@ def _budget(text):
         raw_amount = raw_amount.replace(",", ".")
     amount = Decimal(raw_amount)
     unit = match.group(2).lower()
-    multiplier = Decimal(1_000_000_000 if unit.startswith("тэр") else 1_000_000 if unit == "сая" else 1_000)
+    if unit.startswith(("тэр", "ter", "billion", "bn")) or unit == "b":
+        multiplier = Decimal(1_000_000_000)
+    elif unit in ("сая", "say", "million", "mln", "mn", "m"):
+        multiplier = Decimal(1_000_000)
+    else:
+        multiplier = Decimal(1_000)
     return amount * multiplier
 
 
@@ -58,7 +67,10 @@ def advise_about_properties(message, view):
 
     text = message.strip().lower()
     filters = {}
-    if any(word in text for word in ("түрээс", "түрээсл", "сар бүр", "сараар")):
+    if any(word in text for word in (
+        "түрээс", "түрээсл", "сар бүр", "сараар", "turees", "tureesleh",
+        "tureesnii", "rent", "rental", "lease",
+    )):
         filters["listing_type"] = "rent"
     else:
         filters["listing_type"] = "sale"
@@ -67,11 +79,19 @@ def advise_about_properties(message, view):
     if budget is not None:
         filters["max_price"] = budget
 
-    room = re.search(r"(\d+)\s*(?:өрөө|өрөөтэй)", text)
+    room = re.search(
+        r"(\d+)\s*(?:өрөөтэй|өрөө|oroo|oruu|uru|ur(?![A-Za-z])|room|rooms|rm|br|r(?![A-Za-z])|bed(?:room)?s?)",
+        text,
+        re.I,
+    )
     if room:
         filters["rooms"] = int(room.group(1))
 
-    area = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:м2|м²|кв\.м|квадрат)", text)
+    area = re.search(
+        r"(\d+(?:[.,]\d+)?)\s*(?:м2|м²|кв\.?м|квадрат|sqm|sq\.?m|m2|m²|kv)",
+        text,
+        re.I,
+    )
     if area:
         filters["min_area"] = Decimal(area.group(1).replace(",", "."))
 
@@ -88,9 +108,9 @@ def advise_about_properties(message, view):
         filters["districts"] = matched_districts
 
     property_types = {
-        "house": ("хаус", "хашаа байшин", "байшин"),
-        "office": ("оффис", "ажлын байр"),
-        "land": ("газар", "эзэмших газар"),
+        "house": ("хаус", "хашаа байшин", "байшин", "house", "hashaa", "baishin"),
+        "office": ("оффис", "ажлын байр", "office", "offis"),
+        "land": ("газар", "эзэмших газар", "land", "gazar"),
     }
     for property_type, words in property_types.items():
         if any(word in text for word in words):
