@@ -21,8 +21,16 @@ class NearbyPlace {
         category: category,
       );
 
-  String get distanceLabel =>
-      distance >= 1000 ? '${(distance / 1000).toStringAsFixed(1)} км' : '$distance м';
+  String get distanceLabel => distance >= 1000
+      ? '${(distance / 1000).toStringAsFixed(1)} км'
+      : '$distance м';
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'distance': distance,
+    'latitude': latitude,
+    'longitude': longitude,
+  };
 }
 
 class NearbyCategory {
@@ -38,11 +46,22 @@ class NearbyCategory {
     key: d['key'] as String? ?? '',
     label: d['label'] as String? ?? '',
     places: (d['places'] as List? ?? [])
-        .map((e) => NearbyPlace.fromJson(d['key'] as String? ?? '', e as Map<String, dynamic>))
+        .map(
+          (e) => NearbyPlace.fromJson(
+            d['key'] as String? ?? '',
+            e as Map<String, dynamic>,
+          ),
+        )
         .toList(),
   );
 
   NearbyPlace? get nearest => places.isEmpty ? null : places.first;
+
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'label': label,
+    'places': places.map((place) => place.toJson()).toList(),
+  };
 }
 
 class NearbyResult {
@@ -65,4 +84,10 @@ class NearbyResult {
   );
 
   bool get isEmpty => categories.isEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'available': available,
+    'reason': reason,
+    'categories': categories.map((category) => category.toJson()).toList(),
+  };
 }

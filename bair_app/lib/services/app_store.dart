@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -16,9 +19,55 @@ class AppStore extends ChangeNotifier {
   final Set<int> comparison = {};
   final Map<int, NearbyResult> _nearby = {};
   final Map<int, Property> _properties = {};
+  Future<void> _nearbySaveQueue = Future<void>.value();
 
   NearbyResult? cachedNearby(int id) => _nearby[id];
-  void cacheNearby(int id, NearbyResult result) => _nearby[id] = result;
+  void cacheNearby(int id, NearbyResult result) {
+    _nearby[id] = result;
+    if (result.available) unawaited(_persistNearby());
+  }
+
+  Future<void> _persistNearby() {
+    _nearbySaveQueue = _nearbySaveQueue
+        .then((_) async {
+          final successful = _nearby.entries
+              .where((entry) => entry.value.available)
+              .toList();
+          final retained = successful.length > 100
+              ? successful.sublist(successful.length - 100)
+              : successful;
+          final data = {
+            for (final entry in retained)
+              entry.key.toString(): entry.value.toJson(),
+          };
+          await storage.write(
+            key: 'nearby_places_cache',
+            value: jsonEncode(data),
+          );
+        })
+        .catchError((_) {});
+    return _nearbySaveQueue;
+  }
+
+  Future<void> _restoreNearby() async {
+    try {
+      final saved = await storage.read(key: 'nearby_places_cache');
+      if (saved == null || saved.isEmpty) return;
+      final decoded = jsonDecode(saved);
+      if (decoded is! Map<String, dynamic>) return;
+      for (final entry in decoded.entries) {
+        final id = int.tryParse(entry.key);
+        if (id == null || entry.value is! Map<String, dynamic>) continue;
+        final result = NearbyResult.fromJson(
+          entry.value as Map<String, dynamic>,
+        );
+        if (result.available) _nearby[id] = result;
+      }
+    } catch (_) {
+      // Ignore an unreadable local cache and fetch fresh data when needed.
+    }
+  }
+
   Property? cachedProperty(int id) => _properties[id];
   void cacheProperty(Property property) => _properties[property.id] = property;
 
@@ -38,6 +87,7 @@ class AppStore extends ChangeNotifier {
   bool get loggedIn => user != null;
   bool get isAdmin => user?['is_staff'] == true;
   Future<void> restore() async {
+    await _restoreNearby();
     try {
       api.client.token = await storage.read(key: 'auth_token');
       if (api.client.token != null) {
