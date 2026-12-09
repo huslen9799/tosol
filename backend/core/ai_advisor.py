@@ -26,6 +26,15 @@ def _normalize_name(value):
     return re.sub(r"[\W_]", "", value.casefold(), flags=re.UNICODE)
 
 
+def _district_name_matches(text, name):
+    normalized_name = _normalize_name(name)
+    if len(normalized_name) <= 3:
+        return re.search(
+            rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE
+        ) is not None
+    return normalized_name in _normalize_name(text)
+
+
 def _budget(text):
     match = re.search(r"(\d[\d,.\s]*)\s*(тэрбум|тэрб|сая|мянга|мян)", text, re.I)
     if not match:
@@ -66,15 +75,11 @@ def advise_about_properties(message, view):
     if area:
         filters["min_area"] = Decimal(area.group(1).replace(",", "."))
 
-    normalized_text = _normalize_name(text)
     districts = list(District.objects.order_by("-name"))
     matched_districts = []
     for district in districts:
         aliases = DISTRICT_ALIASES.get(district.name, ())
-        if any(
-            _normalize_name(name) in normalized_text
-            for name in (district.name, *aliases)
-        ):
+        if any(_district_name_matches(text, name) for name in (district.name, *aliases)):
             matched_districts.append(district.name)
     if matched_districts:
         filters["districts"] = matched_districts
