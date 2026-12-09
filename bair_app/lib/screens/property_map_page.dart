@@ -14,16 +14,12 @@ class PropertyMapPage extends StatefulWidget {
   final Map<String, String> query;
   final bool recommendations;
   final Property? initialProperty;
-  final List<String> nearbyCategories;
-  final int? maxNearbyDistance;
   final Widget Function(String url)? tileBuilder;
   const PropertyMapPage({
     super.key,
     required this.query,
     this.recommendations = false,
     this.initialProperty,
-    this.nearbyCategories = const [],
-    this.maxNearbyDistance,
     this.tileBuilder,
   });
   @override
@@ -50,28 +46,7 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
     'shop': Color(0xFFA855F7),
   };
 
-  List<NearbyCategory> get visibleNearbyCategories => (nearby?.categories ?? [])
-      .where(
-        (category) =>
-            widget.nearbyCategories.isEmpty ||
-            widget.nearbyCategories.contains(category.key),
-      )
-      .map((category) {
-        final places = category.places
-            .where(
-              (place) =>
-                  widget.maxNearbyDistance == null ||
-                  place.distance <= widget.maxNearbyDistance!,
-            )
-            .toList();
-        return NearbyCategory(
-          key: category.key,
-          label: category.label,
-          places: places,
-        );
-      })
-      .where((category) => category.places.isNotEmpty)
-      .toList();
+  List<NearbyCategory> get visibleNearbyCategories => nearby?.categories ?? [];
 
   Future<void> loadNearby(Property property) async {
     if (property.latitude == null || property.longitude == null) return;
@@ -579,11 +554,7 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
                         ),
                       ),
                     ),
-                  PropertyCard(
-                    property: p,
-                    nearbyCategories: widget.nearbyCategories,
-                    maxNearbyDistance: widget.maxNearbyDistance,
-                  ),
+                  PropertyCard(property: p),
                   TextButton.icon(
                     onPressed: () {
                       setState(() {

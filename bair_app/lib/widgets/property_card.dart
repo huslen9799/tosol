@@ -101,15 +101,7 @@ class SaveButton extends StatelessWidget {
 class PropertyCard extends StatelessWidget {
   final Property property;
   final bool compact;
-  final List<String> nearbyCategories;
-  final int? maxNearbyDistance;
-  const PropertyCard({
-    super.key,
-    required this.property,
-    this.compact = false,
-    this.nearbyCategories = const [],
-    this.maxNearbyDistance,
-  });
+  const PropertyCard({super.key, required this.property, this.compact = false});
   @override
   Widget build(BuildContext context) => Card(
     margin: EdgeInsets.zero,
@@ -117,13 +109,7 @@ class PropertyCard extends StatelessWidget {
     child: InkWell(
       onTap: () => Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => PropertyDetailPage(
-            id: property.id,
-            nearbyCategories: nearbyCategories,
-            maxNearbyDistance: maxNearbyDistance,
-          ),
-        ),
+        MaterialPageRoute(builder: (_) => PropertyDetailPage(id: property.id)),
       ),
       child: compact
           ? _compact(context)

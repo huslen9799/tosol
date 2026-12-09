@@ -14,14 +14,7 @@ import 'compare_page.dart';
 
 class PropertyDetailPage extends StatefulWidget {
   final int id;
-  final List<String> nearbyCategories;
-  final int? maxNearbyDistance;
-  const PropertyDetailPage({
-    super.key,
-    required this.id,
-    this.nearbyCategories = const [],
-    this.maxNearbyDistance,
-  });
+  const PropertyDetailPage({super.key, required this.id});
   @override
   State<PropertyDetailPage> createState() => _PropertyDetailPageState();
 }
@@ -416,10 +409,6 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
                                       MaterialPageRoute(
                                         builder: (_) => PropertyMapPage(
                                           initialProperty: p,
-                                          nearbyCategories:
-                                              widget.nearbyCategories,
-                                          maxNearbyDistance:
-                                              widget.maxNearbyDistance,
                                           query: {
                                             'listing_type': p.listingType,
                                             if (p.district.isNotEmpty)
@@ -437,8 +426,6 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
                                 result: nearby,
                                 loading: nearbyLoading,
                                 error: nearbyError,
-                                categories: widget.nearbyCategories,
-                                maxDistance: widget.maxNearbyDistance,
                               ),
                             ],
                             SizedBox(height: 12),
@@ -628,14 +615,10 @@ class _NearbySection extends StatelessWidget {
   final NearbyResult? result;
   final bool loading;
   final String? error;
-  final List<String> categories;
-  final int? maxDistance;
   const _NearbySection({
     required this.result,
     required this.loading,
     required this.error,
-    required this.categories,
-    required this.maxDistance,
   });
 
   @override
@@ -676,25 +659,7 @@ class _NearbySection extends StatelessWidget {
       return SizedBox.shrink();
     }
 
-    final visibleCategories = r.categories
-        .where(
-          (category) => categories.isEmpty || categories.contains(category.key),
-        )
-        .map((category) {
-          final places = category.places
-              .where(
-                (place) =>
-                    maxDistance == null || place.distance <= maxDistance!,
-              )
-              .toList();
-          return NearbyCategory(
-            key: category.key,
-            label: category.label,
-            places: places,
-          );
-        })
-        .where((category) => category.places.isNotEmpty)
-        .toList();
+    final visibleCategories = r.categories;
     return Card(
       child: Padding(
         padding: EdgeInsets.all(18),

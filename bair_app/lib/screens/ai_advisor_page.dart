@@ -373,10 +373,6 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
                                       PropertyCard(
                                         property: property,
                                         compact: true,
-                                        nearbyCategories:
-                                            reply.nearbyCategories,
-                                        maxNearbyDistance:
-                                            reply.maxNearbyDistance,
                                       ),
                                       if (reply.showNearby)
                                         nearbyInfo(property, reply),
