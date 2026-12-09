@@ -116,29 +116,11 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
       nearbyError = null;
     });
     try {
-      var retryCount = 0;
-      var retryNext = false;
-      for (var attempt = 0; attempt < 18; attempt++) {
-        final result = await store.api.nearby(
-          widget.id,
-          asynchronous: true,
-          retry: retryNext,
-        );
-        retryNext = false;
-        if (result.available || result.reason != 'loading') {
-          if (result.reason == 'unavailable' && retryCount < 3) {
-            retryCount++;
-            retryNext = true;
-            await Future<void>.delayed(const Duration(seconds: 1));
-            continue;
-          }
-          store.cacheNearby(widget.id, result);
-          if (mounted) setState(() => nearby = result);
-          return;
-        }
-        await Future<void>.delayed(const Duration(seconds: 1));
-      }
-      if (mounted) setState(() => nearbyError = 'Хайлт хугацаа хэтэрлээ.');
+      final result = await store.findNearbyUntilAvailable(
+        widget.id,
+        shouldContinue: () => mounted,
+      );
+      if (result != null && mounted) setState(() => nearby = result);
     } catch (e) {
       if (mounted) setState(() => nearbyError = '$e');
     } finally {

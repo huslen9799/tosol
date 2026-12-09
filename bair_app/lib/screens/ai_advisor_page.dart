@@ -112,45 +112,16 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
     if (!nearbyLoading.add(property.id)) return;
     setState(() => nearbyFailed.remove(property.id));
     try {
-      var retryCount = 0;
-      var retryNext = false;
-      for (var attempt = 0; attempt < 18; attempt++) {
-        NearbyResult result;
-        try {
-          result = await store.api.nearby(
-            property.id,
-            asynchronous: true,
-            retry: retryNext,
-          );
-          retryNext = false;
-        } catch (_) {
-          if (retryCount >= 3) rethrow;
-          retryCount++;
-          retryNext = true;
-          await Future<void>.delayed(const Duration(seconds: 1));
-          continue;
-        }
-        if (result.available) {
-          store.cacheNearby(property.id, result);
-          if (mounted) setState(() => nearbyResults[property.id] = result);
-          return;
-        }
-        if (result.reason != 'loading') {
-          if (result.reason == 'unavailable' && retryCount < 3) {
-            retryCount++;
-            retryNext = true;
-            await Future<void>.delayed(const Duration(seconds: 1));
-            continue;
-          }
-          store.cacheNearby(property.id, result);
-          if (mounted) setState(() => nearbyResults[property.id] = result);
-          break;
-        }
-        await Future<void>.delayed(const Duration(seconds: 1));
+      final result = await store.findNearbyUntilAvailable(
+        property.id,
+        shouldContinue: () => mounted,
+      );
+      if (result != null && mounted) {
+        setState(() {
+          nearbyResults[property.id] = result;
+          if (!result.available) nearbyFailed.add(property.id);
+        });
       }
-      if (mounted) setState(() => nearbyFailed.add(property.id));
-    } catch (_) {
-      if (mounted) setState(() => nearbyFailed.add(property.id));
     } finally {
       nearbyLoading.remove(property.id);
       if (mounted) setState(() {});

@@ -71,31 +71,12 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
       nearbyFor = property.id;
     });
     try {
-      var retryCount = 0;
-      var retryNext = false;
-      for (var attempt = 0; attempt < 18; attempt++) {
-        final result = await store.api.nearby(
-          property.id,
-          asynchronous: true,
-          retry: retryNext,
-        );
-        retryNext = false;
-        if (result.available || result.reason != 'loading') {
-          if (result.reason == 'unavailable' && retryCount < 3) {
-            retryCount++;
-            retryNext = true;
-            await Future<void>.delayed(const Duration(seconds: 1));
-            continue;
-          }
-          store.cacheNearby(property.id, result);
-          if (!mounted || nearbyFor != property.id) return;
-          setState(() => nearby = result);
-          return;
-        }
-        await Future<void>.delayed(const Duration(seconds: 1));
-      }
-      if (mounted && nearbyFor == property.id) {
-        setState(() => nearbyError = 'Хайлт хугацаа хэтэрлээ.');
+      final result = await store.findNearbyUntilAvailable(
+        property.id,
+        shouldContinue: () => mounted && nearbyFor == property.id,
+      );
+      if (result != null && mounted && nearbyFor == property.id) {
+        setState(() => nearby = result);
       }
     } catch (e) {
       if (mounted && nearbyFor == property.id) {

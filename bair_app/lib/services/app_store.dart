@@ -28,6 +28,41 @@ class AppStore extends ChangeNotifier {
     unawaited(_persistNearby());
   }
 
+  Future<NearbyResult?> findNearbyUntilAvailable(
+    int id, {
+    required bool Function() shouldContinue,
+  }) async {
+    var failures = 0;
+    var retry = false;
+    while (shouldContinue()) {
+      try {
+        final result = await api.nearby(id, asynchronous: true, retry: retry);
+        retry = false;
+        if (result.available) {
+          cacheNearby(id, result);
+          return result;
+        }
+        if (result.reason == 'no_coordinates') return result;
+        if (result.reason == 'unavailable') {
+          failures++;
+          retry = true;
+          await Future<void>.delayed(
+            Duration(seconds: failures > 8 ? 8 : failures),
+          );
+        } else {
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      } catch (_) {
+        failures++;
+        retry = true;
+        await Future<void>.delayed(
+          Duration(seconds: failures > 8 ? 8 : failures),
+        );
+      }
+    }
+    return null;
+  }
+
   Future<void> _persistNearby() {
     _nearbySaveQueue = _nearbySaveQueue
         .then((_) async {
