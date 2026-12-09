@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/property.dart';
@@ -8,6 +7,47 @@ import '../services/app_store.dart';
 import '../widgets/property_card.dart';
 import '../widgets/location_map.dart';
 import '../widgets/district_boundary.dart';
+
+String _groupPrice(String value) {
+  final cleaned = value.replaceAll(',', '').replaceAll(RegExp(r'[^0-9.]'), '');
+  final parts = cleaned.split('.');
+  var whole = parts.first.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  if (whole.isEmpty && cleaned.isNotEmpty) whole = '0';
+  whole = whole.replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+    (match) => '${match[1]},',
+  );
+  if (parts.length == 1) return whole;
+  return '$whole.${parts.skip(1).join()}';
+}
+
+class _PriceGroupingFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final rawCursor = newValue.selection.extentOffset
+        .clamp(0, newValue.text.length)
+        .toInt();
+    final charactersBeforeCursor = newValue.text
+        .substring(0, rawCursor)
+        .replaceAll(',', '')
+        .replaceAll(RegExp(r'[^0-9.]'), '')
+        .length;
+    final formatted = _groupPrice(newValue.text);
+    var cursor = 0;
+    var consumed = 0;
+    while (cursor < formatted.length && consumed < charactersBeforeCursor) {
+      if (formatted[cursor] != ',') consumed++;
+      cursor++;
+    }
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+  }
+}
 
 class PropertyFormPage extends StatefulWidget {
   final Property? property;
@@ -123,7 +163,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       'title': p?.title ?? '',
       'location': p?.location ?? '',
       'description': p?.description ?? '',
-      'price': p == null ? '' : '${p.price}',
+      'price': p == null ? '' : _groupPrice('${p.price}'),
       'area': p == null ? '' : '${p.area}',
       'rooms': '${p?.rooms ?? 2}',
       'floor': '${p?.floor ?? 1}',
@@ -202,7 +242,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         }
       }
       final body = <String, dynamic>{
-        for (final e in fields.entries) e.key: e.value.text.trim(),
+        for (final e in fields.entries)
+          e.key: e.key == 'price'
+              ? e.value.text.replaceAll(',', '').trim()
+              : e.value.text.trim(),
         'listing_type': listingType,
         'property_type': propertyType,
         'district': district,
@@ -267,7 +310,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           : '8–15 оронтой утас оруулна уу.';
     }
     if (['price', 'area'].contains(key)) {
-      final n = double.tryParse(value);
+      final n = double.tryParse(value.replaceAll(',', ''));
       if (n == null || !n.isFinite || n <= 0) {
         return 'Тэгээс их тоо оруулна уу.';
       }
@@ -299,6 +342,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   }) => TextFormField(
     controller: fields[key],
     enabled: !saving,
+    inputFormatters: key == 'price' ? [_PriceGroupingFormatter()] : null,
     maxLines: lines,
     keyboardType: numeric
         ? TextInputType.numberWithOptions(decimal: true)

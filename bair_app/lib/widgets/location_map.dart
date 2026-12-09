@@ -451,7 +451,7 @@ class _LocationPickerPageState extends State<LocationPickerPage> {
                         boundary!.center.latitude,
                         boundary!.center.longitude,
                       ),
-                  initialZoom: 10,
+                  initialZoom: boundary!.suggestedZoom,
                   districtBoundary: boundary,
                   onSelect: (p) {
                     if (!boundary!.contains(p.latitude, p.longitude)) {

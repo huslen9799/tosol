@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
@@ -73,6 +74,25 @@ class DistrictBoundary {
     return DistrictCoordinate((minLat + maxLat) / 2, (minLon + maxLon) / 2);
   }
 
+  int get suggestedZoom {
+    final points = outerRings.expand((ring) => ring).toList();
+    final latitudes = points.map((p) => p.latitude);
+    final longitudes = points.map((p) => p.longitude);
+    final latSpan =
+        latitudes.reduce((a, b) => a > b ? a : b) -
+        latitudes.reduce((a, b) => a < b ? a : b);
+    final lonSpan =
+        longitudes.reduce((a, b) => a > b ? a : b) -
+        longitudes.reduce((a, b) => a < b ? a : b);
+    final mercatorLatSpan =
+        latSpan / math.cos(center.latitude * math.pi / 180).abs();
+    final span = math.max(lonSpan, mercatorLatSpan);
+    return (math.log(340 * 360 / (256 * span)) / math.ln2)
+        .floor()
+        .clamp(8, 12)
+        .toInt();
+  }
+
   bool contains(double latitude, double longitude) => polygons.any((polygon) {
     if (!_insideRing(polygon.first, latitude, longitude)) return false;
     return !polygon
@@ -88,6 +108,16 @@ class DistrictBoundary {
     var inside = false;
     for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       final a = ring[i], b = ring[j];
+      final cross =
+          (longitude - a.longitude) * (b.latitude - a.latitude) -
+          (latitude - a.latitude) * (b.longitude - a.longitude);
+      if (cross.abs() < 1e-9 &&
+          longitude >= math.min(a.longitude, b.longitude) - 1e-9 &&
+          longitude <= math.max(a.longitude, b.longitude) + 1e-9 &&
+          latitude >= math.min(a.latitude, b.latitude) - 1e-9 &&
+          latitude <= math.max(a.latitude, b.latitude) + 1e-9) {
+        return true;
+      }
       final crosses = (a.latitude > latitude) != (b.latitude > latitude);
       if (crosses &&
           longitude <
