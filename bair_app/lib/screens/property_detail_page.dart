@@ -14,7 +14,14 @@ import 'compare_page.dart';
 
 class PropertyDetailPage extends StatefulWidget {
   final int id;
-  const PropertyDetailPage({super.key, required this.id});
+  final List<String> nearbyCategories;
+  final int? maxNearbyDistance;
+  const PropertyDetailPage({
+    super.key,
+    required this.id,
+    this.nearbyCategories = const [],
+    this.maxNearbyDistance,
+  });
   @override
   State<PropertyDetailPage> createState() => _PropertyDetailPageState();
 }
@@ -83,7 +90,9 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
         });
       }
       if (p.latitude != null && p.longitude != null) {
-        loadNearby(force: force); // background — байрны мэдээллийг даруй харуулах
+        loadNearby(
+          force: force,
+        ); // background — байрны мэдээллийг даруй харуулах
       } else if (mounted) {
         setState(() => nearby = null);
       }
@@ -114,9 +123,29 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
       nearbyError = null;
     });
     try {
-      final result = await store.api.nearby(widget.id);
-      store.cacheNearby(widget.id, result);
-      if (mounted) setState(() => nearby = result);
+      var retryCount = 0;
+      var retryNext = false;
+      for (var attempt = 0; attempt < 18; attempt++) {
+        final result = await store.api.nearby(
+          widget.id,
+          asynchronous: true,
+          retry: retryNext,
+        );
+        retryNext = false;
+        if (result.available || result.reason != 'loading') {
+          if (result.reason == 'unavailable' && retryCount < 3) {
+            retryCount++;
+            retryNext = true;
+            await Future<void>.delayed(const Duration(seconds: 1));
+            continue;
+          }
+          store.cacheNearby(widget.id, result);
+          if (mounted) setState(() => nearby = result);
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (mounted) setState(() => nearbyError = 'Хайлт хугацаа хэтэрлээ.');
     } catch (e) {
       if (mounted) setState(() => nearbyError = '$e');
     } finally {
@@ -387,6 +416,10 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
                                       MaterialPageRoute(
                                         builder: (_) => PropertyMapPage(
                                           initialProperty: p,
+                                          nearbyCategories:
+                                              widget.nearbyCategories,
+                                          maxNearbyDistance:
+                                              widget.maxNearbyDistance,
                                           query: {
                                             'listing_type': p.listingType,
                                             if (p.district.isNotEmpty)
@@ -404,6 +437,8 @@ class _PropertyDetailPageState extends State<PropertyDetailPage> {
                                 result: nearby,
                                 loading: nearbyLoading,
                                 error: nearbyError,
+                                categories: widget.nearbyCategories,
+                                maxDistance: widget.maxNearbyDistance,
                               ),
                             ],
                             SizedBox(height: 12),
@@ -593,10 +628,14 @@ class _NearbySection extends StatelessWidget {
   final NearbyResult? result;
   final bool loading;
   final String? error;
+  final List<String> categories;
+  final int? maxDistance;
   const _NearbySection({
     required this.result,
     required this.loading,
     required this.error,
+    required this.categories,
+    required this.maxDistance,
   });
 
   @override
@@ -637,7 +676,25 @@ class _NearbySection extends StatelessWidget {
       return SizedBox.shrink();
     }
 
-    final categories = r.categories;
+    final visibleCategories = r.categories
+        .where(
+          (category) => categories.isEmpty || categories.contains(category.key),
+        )
+        .map((category) {
+          final places = category.places
+              .where(
+                (place) =>
+                    maxDistance == null || place.distance <= maxDistance!,
+              )
+              .toList();
+          return NearbyCategory(
+            key: category.key,
+            label: category.label,
+            places: places,
+          );
+        })
+        .where((category) => category.places.isNotEmpty)
+        .toList();
     return Card(
       child: Padding(
         padding: EdgeInsets.all(18),
@@ -653,10 +710,7 @@ class _NearbySection extends StatelessWidget {
                     'Ойр байрлах газрууд',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
@@ -667,7 +721,7 @@ class _NearbySection extends StatelessWidget {
               style: TextStyle(fontSize: 12, height: 1.4),
             ),
             SizedBox(height: 14),
-            if (categories.isEmpty)
+            if (visibleCategories.isEmpty)
               Text(
                 r.available
                     ? 'Энэ орчимд ойр байрлах газар олдсонгүй.'
@@ -675,7 +729,7 @@ class _NearbySection extends StatelessWidget {
                 style: TextStyle(fontSize: 13),
               )
             else
-              for (final category in categories)
+              for (final category in visibleCategories)
                 Padding(
                   padding: EdgeInsets.only(bottom: 14),
                   child: Column(
@@ -803,7 +857,10 @@ class _PhotoGalleryState extends State<PhotoGallery> {
 class _CommentsSection extends StatefulWidget {
   final int propertyId;
   final bool canManageAll;
-  const _CommentsSection({required this.propertyId, required this.canManageAll});
+  const _CommentsSection({
+    required this.propertyId,
+    required this.canManageAll,
+  });
 
   @override
   State<_CommentsSection> createState() => _CommentsSectionState();
@@ -896,10 +953,8 @@ class _CommentsSectionState extends State<_CommentsSection> {
     if (accepted != true || !mounted) return;
     setState(() => busy = true);
     try {
-      await AppScope.read(context).api.deleteComment(
-        widget.propertyId,
-        item.id,
-      );
+      await AppScope.read(context).api
+          .deleteComment(widget.propertyId, item.id);
       if (mounted) await load();
     } catch (e) {
       if (mounted) showMessage(context, e);
@@ -912,9 +967,8 @@ class _CommentsSectionState extends State<_CommentsSection> {
     if (!await requireLogin(context) || !mounted) return;
     setState(() => busy = true);
     try {
-      final result = await AppScope.read(
-        context,
-      ).api.likeComment(widget.propertyId, item.id, item.isLiked);
+      final result = await AppScope.read(context).api
+          .likeComment(widget.propertyId, item.id, item.isLiked);
       if (!mounted) return;
       setState(() {
         final index = comments.indexWhere((c) => c.id == item.id);

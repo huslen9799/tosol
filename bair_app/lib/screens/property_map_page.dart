@@ -14,12 +14,16 @@ class PropertyMapPage extends StatefulWidget {
   final Map<String, String> query;
   final bool recommendations;
   final Property? initialProperty;
+  final List<String> nearbyCategories;
+  final int? maxNearbyDistance;
   final Widget Function(String url)? tileBuilder;
   const PropertyMapPage({
     super.key,
     required this.query,
     this.recommendations = false,
     this.initialProperty,
+    this.nearbyCategories = const [],
+    this.maxNearbyDistance,
     this.tileBuilder,
   });
   @override
@@ -46,20 +50,39 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
     'shop': Color(0xFFA855F7),
   };
 
+  List<NearbyCategory> get visibleNearbyCategories => (nearby?.categories ?? [])
+      .where(
+        (category) =>
+            widget.nearbyCategories.isEmpty ||
+            widget.nearbyCategories.contains(category.key),
+      )
+      .map((category) {
+        final places = category.places
+            .where(
+              (place) =>
+                  widget.maxNearbyDistance == null ||
+                  place.distance <= widget.maxNearbyDistance!,
+            )
+            .toList();
+        return NearbyCategory(
+          key: category.key,
+          label: category.label,
+          places: places,
+        );
+      })
+      .where((category) => category.places.isNotEmpty)
+      .toList();
+
   Future<void> loadNearby(Property property) async {
     if (property.latitude == null || property.longitude == null) return;
+    if (nearbyFor == property.id && nearbyLoading) return;
     final store = AppScope.read(context);
     final cached = store.cachedNearby(property.id);
     if (cached != null) {
-      if (mounted && nearbyFor == property.id) {
-        setState(() {
-          nearby = cached;
-          nearbyLoading = false;
-          nearbyError = null;
-        });
-      } else {
+      if (mounted) {
         setState(() {
           nearbyFor = property.id;
+          nearby = cached;
           nearbyLoading = false;
           nearbyError = null;
         });
@@ -69,25 +92,53 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
     setState(() {
       nearbyLoading = true;
       nearbyError = null;
+      nearby = null;
       nearbyFor = property.id;
     });
     try {
-      final result = await store.api.nearby(property.id);
-      store.cacheNearby(property.id, result);
-      if (!mounted || nearbyFor != property.id) return;
-      setState(() => nearby = result);
+      var retryCount = 0;
+      var retryNext = false;
+      for (var attempt = 0; attempt < 18; attempt++) {
+        final result = await store.api.nearby(
+          property.id,
+          asynchronous: true,
+          retry: retryNext,
+        );
+        retryNext = false;
+        if (result.available || result.reason != 'loading') {
+          if (result.reason == 'unavailable' && retryCount < 3) {
+            retryCount++;
+            retryNext = true;
+            await Future<void>.delayed(const Duration(seconds: 1));
+            continue;
+          }
+          store.cacheNearby(property.id, result);
+          if (!mounted || nearbyFor != property.id) return;
+          setState(() => nearby = result);
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (mounted && nearbyFor == property.id) {
+        setState(() => nearbyError = 'Хайлт хугацаа хэтэрлээ.');
+      }
     } catch (e) {
       if (mounted && nearbyFor == property.id) {
         setState(() => nearbyError = '$e');
       }
     } finally {
-      if (mounted && nearbyFor == property.id) setState(() => nearbyLoading = false);
+      if (mounted && nearbyFor == property.id) {
+        setState(() => nearbyLoading = false);
+      }
     }
   }
 
   void toggleNearby() {
     if (!showNearby && (selected == null || selected!.latitude == null)) {
-      showMessage(context, 'Эхлээд газрын зурагт байрны тэмдэглэгээ сонгоорой.');
+      showMessage(
+        context,
+        'Эхлээд газрын зурагт байрны тэмдэглэгээ сонгоорой.',
+      );
       return;
     }
     setState(() => showNearby = !showNearby);
@@ -103,8 +154,12 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
         initial.latitude != null &&
         initial.longitude != null) {
       selected = initial;
+      showNearby = true;
       items = [initial];
       count = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) loadNearby(initial);
+      });
     }
   }
 
@@ -232,9 +287,7 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
                 tooltip: 'Ойр байр',
                 isSelected: showNearby,
                 icon: Icon(
-                  showNearby
-                      ? Icons.near_me_rounded
-                      : Icons.near_me_outlined,
+                  showNearby ? Icons.near_me_rounded : Icons.near_me_outlined,
                 ),
               ),
             ],
@@ -254,43 +307,42 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
                       tileBuilder: widget.tileBuilder,
                       onBoundsChanged: boundsChanged,
                       pins: [
-                          ...items
-                              .where(
-                                (p) =>
-                                    p.latitude != null && p.longitude != null,
-                              )
-                              .map(
-                                (p) => MapPin(
-                                  MapPoint(p.latitude!, p.longitude!),
-                                  p.priceLabel,
-                                  selected: selected?.id == p.id,
-                                  onTap: () {
-                                    if (wide) {
-                                      setState(() => selected = p);
-                                      if (showNearby) loadNearby(p);
-                                    } else {
-                                      setState(() => selected = p);
-                                      if (showNearby) loadNearby(p);
-                                      select(p);
-                                    }
-                                  },
+                        ...items
+                            .where(
+                              (p) => p.latitude != null && p.longitude != null,
+                            )
+                            .map(
+                              (p) => MapPin(
+                                MapPoint(p.latitude!, p.longitude!),
+                                p.priceLabel,
+                                selected: selected?.id == p.id,
+                                onTap: () {
+                                  if (wide) {
+                                    setState(() => selected = p);
+                                    if (showNearby) loadNearby(p);
+                                  } else {
+                                    setState(() => selected = p);
+                                    if (showNearby) loadNearby(p);
+                                    select(p);
+                                  }
+                                },
+                              ),
+                            ),
+                        if (showNearby && nearby != null)
+                          for (final category in visibleNearbyCategories)
+                            for (final place in category.places)
+                              MapPin(
+                                MapPoint(place.latitude, place.longitude),
+                                '${place.name} • ${place.distanceLabel}',
+                                color:
+                                    _nearbyColors[category.key] ??
+                                    Color(0xFF8394E6),
+                                onTap: () => showMessage(
+                                  context,
+                                  '${category.label} — ${place.name} (${place.distanceLabel})',
                                 ),
                               ),
-                          if (showNearby && nearby != null)
-                            for (final category in nearby!.categories)
-                              for (final place in category.places)
-                                MapPin(
-                                  MapPoint(place.latitude, place.longitude),
-                                  '${category.label}: ${place.distanceLabel}',
-                                  color:
-                                      _nearbyColors[category.key] ??
-                                      Color(0xFF8394E6),
-                                  onTap: () => showMessage(
-                                    context,
-                                    '${category.label} — ${place.name} (${place.distanceLabel})',
-                                  ),
-                                ),
-                        ],
+                      ],
                     ),
                   ),
                   Positioned(
@@ -333,6 +385,69 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
                       ),
                     ),
                   ),
+                  if (showNearby &&
+                      selected != null &&
+                      (nearbyLoading || nearbyError != null || nearby != null))
+                    Positioned(
+                      top: 58,
+                      left: 12,
+                      right: 70,
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: nearbyLoading
+                              ? const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text('Ойр газруудыг хайж байна…'),
+                                  ],
+                                )
+                              : nearbyError != null
+                              ? Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Text(
+                                        'Ойр газрын хайлт амжилтгүй.',
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => loadNearby(selected!),
+                                      child: const Text('Дахин хайх'),
+                                    ),
+                                  ],
+                                )
+                              : visibleNearbyCategories.isEmpty
+                              ? const Text(
+                                  'Энэ хайлтын нөхцөлд ойр газар олдсонгүй.',
+                                )
+                              : Wrap(
+                                  spacing: 4,
+                                  runSpacing: 0,
+                                  children: [
+                                    for (final category
+                                        in visibleNearbyCategories)
+                                      for (final place in category.places.take(
+                                        1,
+                                      ))
+                                        Chip(
+                                          visualDensity: VisualDensity.compact,
+                                          label: Text(
+                                            '${category.label}: ${place.name} • ${place.distanceLabel}',
+                                          ),
+                                        ),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     bottom: 34,
                     left: 12,
@@ -464,7 +579,11 @@ class _PropertyMapPageState extends State<PropertyMapPage> {
                         ),
                       ),
                     ),
-                  PropertyCard(property: p),
+                  PropertyCard(
+                    property: p,
+                    nearbyCategories: widget.nearbyCategories,
+                    maxNearbyDistance: widget.maxNearbyDistance,
+                  ),
                   TextButton.icon(
                     onPressed: () {
                       setState(() {

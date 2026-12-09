@@ -127,7 +127,7 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
           if (retryCount >= 3) rethrow;
           retryCount++;
           retryNext = true;
-          await Future<void>.delayed(const Duration(seconds: 2));
+          await Future<void>.delayed(const Duration(seconds: 1));
           continue;
         }
         if (result.available) {
@@ -139,14 +139,14 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
           if (result.reason == 'unavailable' && retryCount < 3) {
             retryCount++;
             retryNext = true;
-            await Future<void>.delayed(const Duration(seconds: 2));
+            await Future<void>.delayed(const Duration(seconds: 1));
             continue;
           }
           store.cacheNearby(property.id, result);
           if (mounted) setState(() => nearbyResults[property.id] = result);
           break;
         }
-        await Future<void>.delayed(const Duration(seconds: 2));
+        await Future<void>.delayed(const Duration(seconds: 1));
       }
       if (mounted) setState(() => nearbyFailed.add(property.id));
     } catch (_) {
@@ -373,6 +373,10 @@ class _AiAdvisorPageState extends State<AiAdvisorPage> {
                                       PropertyCard(
                                         property: property,
                                         compact: true,
+                                        nearbyCategories:
+                                            reply.nearbyCategories,
+                                        maxNearbyDistance:
+                                            reply.maxNearbyDistance,
                                       ),
                                       if (reply.showNearby)
                                         nearbyInfo(property, reply),

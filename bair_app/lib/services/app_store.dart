@@ -23,8 +23,9 @@ class AppStore extends ChangeNotifier {
 
   NearbyResult? cachedNearby(int id) => _nearby[id];
   void cacheNearby(int id, NearbyResult result) {
+    if (!result.available) return;
     _nearby[id] = result;
-    if (result.available) unawaited(_persistNearby());
+    unawaited(_persistNearby());
   }
 
   Future<void> _persistNearby() {
