@@ -163,7 +163,7 @@ class _ProfilePageState extends State<ProfilePage> {
             _ProfileTile(
               icon: Icons.password,
               title: 'Нууц үг сэргээх',
-              subtitle: 'И-мэйл сэргээх түр унтраалттай',
+              subtitle: 'Имэйлээр код авч нууц үгээ сэргээх',
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => PasswordPage(forgot: true)),

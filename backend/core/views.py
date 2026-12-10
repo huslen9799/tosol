@@ -15,8 +15,9 @@ from django.conf import settings
 from django.core import signing
 
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 from .models import EmailOTP
 from .serializers import UserSerializer
@@ -24,6 +25,10 @@ from django.db.models import Q
 
 
 REGISTRATION_SALT = "core.registration-session"
+
+
+class EmailOtpThrottle(AnonRateThrottle):
+    rate = "10/hour"
 
 
 def email_delivery_error(error):
@@ -77,6 +82,7 @@ def restore_registration_session(request):
 # =========================================================
 
 @api_view(["POST"])
+@throttle_classes([EmailOtpThrottle])
 def register(request):
     email = str(request.data.get("email", "")).strip().lower()
     password = request.data.get("password")
@@ -189,9 +195,8 @@ def register(request):
             {
                 "success": False,
                 "message": email_delivery_error(e),
-                "error": str(e)
             },
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            status=status.HTTP_503_SERVICE_UNAVAILABLE
         )
 
     # User-ийг одоохондоо үүсгэхгүй.
@@ -207,6 +212,7 @@ def register(request):
             "success": True,
             "message": "Баталгаажуулах код таны и-мэйл рүү илгээгдлээ.",
             "email": email,
+            "requires_email_verification": True,
             "registration_token": registration_token(request.session),
         },
         status=status.HTTP_200_OK
@@ -218,6 +224,7 @@ def register(request):
 # =========================================================
 
 @api_view(["POST"])
+@throttle_classes([EmailOtpThrottle])
 @transaction.atomic
 def verify(request):
     if not settings.EMAIL_AUTH_ENABLED:
@@ -394,6 +401,7 @@ def login_view(request):
         status=status.HTTP_200_OK
     )
 @api_view(["POST"])
+@throttle_classes([EmailOtpThrottle])
 def resend_otp(request):
     if not settings.EMAIL_AUTH_ENABLED:
         return Response(
@@ -447,9 +455,8 @@ def resend_otp(request):
             {
                 "success": False,
                 "message": email_delivery_error(e),
-                "error": str(e)
             },
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            status=status.HTTP_503_SERVICE_UNAVAILABLE
         )
 
     return Response(
