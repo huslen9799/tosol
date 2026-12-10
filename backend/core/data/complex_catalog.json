@@ -16,5 +16,16 @@
   {"district":"Сүхбаатар","source":"https://rei.mn/st-apartment/","names":["Эс Ти Апартмент (ST Apartment)"]},
   {"district":"Сүхбаатар","source":"https://hdc.gov.mn/media/files/4_JLhNzO2.pdf","names":["Хангай хотхон"]},
   {"district":"Сонгинохайрхан","source":"https://office.sme.gov.mn/storage/uploads/files/A%20tushaal-2023/%D0%9061%20%D0%96%D1%83%D1%80%D0%B0%D0%BC%20%D1%88%D0%B8%D0%BD%D1%8D%D1%87%D0%BB%D1%8D%D0%BD%20%D0%B1%D0%B0%D1%82%D0%BB%D0%B0%D1%85%20%D1%82%D1%83%D1%85%D0%B0%D0%B9.pdf","names":["Содон хороолол","Орчлон хороолол"]},
-  {"district":"Сонгинохайрхан","source":"https://www.shd.ub.gov.mn/v/7g0d84","names":["Москва хороолол"]}
+  {"district":"Сонгинохайрхан","source":"https://www.shd.ub.gov.mn/v/7g0d84","names":["Москва хороолол"]},
+  {"district":"Сонгинохайрхан","source":"https://inspection.ub.gov.mn/spatialdb","names":["Роман Парк"]},
+  {"district":"Чингэлтэй","source":"https://location.mn/market/chingeltei","names":["Apartment 23 Хүрээ хотхон","Шинэчлэл хороолол","Өсөх дэнж хотхон","Avenue Residence"]},
+  {"district":"Налайх","source":"https://location.mn/complex/10406-shine-nalaikh-khoroolol","names":["Шинэ Налайх хороолол"]},
+  {"district":"Налайх","source":"https://www.ebair.mn/mn/buildings/terelj-villa-house-khotkhon","names":["Terelj Villa House хотхон"]},
+  {"district":"Налайх","source":"https://www.ebair.mn/mn/buildings/","names":["Хаус хотхон"]},
+  {"district":"Налайх","source":"https://zipcode.mn/pages/docs/1.pdf","names":["Нарлаг хотхон"]},
+  {"district":"Багануур","source":"https://bnd.ub.gov.mn/багануурт-3-хотхоны-656-айлын-орон-сууцны/","names":["Голден Палас хотхон","Уурхайчин-2 хотхон","Хаан Резиденс хотхон"]},
+  {"district":"Багануур","source":"https://www.unegui.mn/new-buildings/","names":["Багануур Гарден Резиденс"]},
+  {"district":"Багахангай","source":"https://shuukh.mn/single_case/241697?bb=1","names":["Хулан хотхон"]},
+  {"district":"Багахангай","source":"https://sudalgaa.gov.mn/download/AKW7rC","names":["Багахангай хотхон"]},
+  {"district":"Багахангай","source":"https://zipcode.mn/pages/docs/1.pdf","names":["Хангайн хөндий"]}
 ]
