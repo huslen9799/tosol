@@ -94,12 +94,12 @@ def register(request):
     if User.objects.filter(username__exact=username).exists():
         return Response({"message": "Энэ хэрэглэгчийн нэр бүртгэлтэй байна."}, status=400)
 
-    try:
-        validate_email(email)
-    except ValidationError:
-        return Response({"success": False, "message": "И-мэйл хаягаа зөв оруулна уу."}, status=400)
-
-    if not email:
+    if email:
+        try:
+            validate_email(email)
+        except ValidationError:
+            return Response({"success": False, "message": "И-мэйл хаягаа зөв оруулна уу."}, status=400)
+    elif settings.EMAIL_AUTH_ENABLED:
         return Response(
             {
                 "success": False,
@@ -126,13 +126,31 @@ def register(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if User.objects.filter(email__iexact=email).exists():
+    if email and User.objects.filter(email__iexact=email).exists():
         return Response(
             {
                 "success": False,
                 "message": "Энэ и-мэйл хаяг бүртгэлтэй байна."
             },
             status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if not settings.EMAIL_AUTH_ENABLED:
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            first_name=first_name,
+            last_name=last_name,
+        )
+        return Response(
+            {
+                "success": True,
+                "message": "Бүртгэл амжилттай. Та нэвтэрч болно.",
+                "requires_email_verification": False,
+                "user": UserSerializer(user).data,
+            },
+            status=status.HTTP_201_CREATED,
         )
 
     # Өмнөх OTP байвал устгана
@@ -202,6 +220,11 @@ def register(request):
 @api_view(["POST"])
 @transaction.atomic
 def verify(request):
+    if not settings.EMAIL_AUTH_ENABLED:
+        return Response(
+            {"success": False, "message": "Имэйл баталгаажуулалт түр унтраалттай байна."},
+            status=status.HTTP_410_GONE,
+        )
     email = str(request.data.get("email", "")).strip().lower()
     otp = request.data.get("otp")
 
@@ -372,6 +395,11 @@ def login_view(request):
     )
 @api_view(["POST"])
 def resend_otp(request):
+    if not settings.EMAIL_AUTH_ENABLED:
+        return Response(
+            {"success": False, "message": "Имэйл баталгаажуулалт түр унтраалттай байна."},
+            status=status.HTTP_410_GONE,
+        )
     email = str(request.data.get("email", "")).strip().lower()
     if not restore_registration_session(request):
         return Response({"success": False, "message": "Бүртгэлийн хугацаа дууссан. Дахин бүртгүүлнэ үү."}, status=400)

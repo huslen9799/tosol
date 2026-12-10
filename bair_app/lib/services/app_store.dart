@@ -119,7 +119,14 @@ class AppStore extends ChangeNotifier {
 
   AppStore({ApiClient? api, FlutterSecureStorage? storage})
     : api = api ?? ApiClient(),
-      storage = storage ?? const FlutterSecureStorage();
+      storage = storage ?? const FlutterSecureStorage() {
+    this.api.onInvalidToken = () {
+      user = null;
+      favorites.clear();
+      unawaited(this.storage.delete(key: 'auth_token'));
+      changed();
+    };
+  }
   bool get loggedIn => user != null;
   bool get isAdmin => user?['is_staff'] == true;
   Future<void> restore() async {

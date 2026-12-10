@@ -27,7 +27,7 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => loading = true);
     try {
       final email = emailController.text.trim().toLowerCase();
-      await store.api.request(
+      final result = await store.api.request(
         'POST',
         'register/',
         body: {
@@ -38,12 +38,22 @@ class _RegisterPageState extends State<RegisterPage> {
           'first_name': firstNameController.text.trim(),
           'last_name': lastNameController.text.trim(),
         },
-      );
+      ) as Map<String, dynamic>;
       if (!mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => OtpPage(email: email)),
-      );
+      if (result['requires_email_verification'] == true) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => OtpPage(email: email)),
+        );
+      } else {
+        await store.login(
+          usernameController.text.trim(),
+          passwordController.text,
+        );
+        if (!mounted) return;
+        showMessage(context, result['message'] ?? 'Бүртгэл амжилттай.');
+        Navigator.pop(context);
+      }
     } catch (e) {
       if (mounted) showMessage(context, e);
     } finally {
@@ -89,7 +99,8 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'И-мэйл хаягаа кодоор баталгаажуулж бүртгүүлээрэй.',
+                'Хэрэглэгчийн нэр, нууц үгээрээ шууд бүртгүүлнэ. '
+                'И-мэйл оруулах шаардлагагүй.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 28),
@@ -116,11 +127,11 @@ class _RegisterPageState extends State<RegisterPage> {
                 autofillHints: const [AutofillHints.newUsername],
                 validator: (v) =>
                     v == null ||
-                            v.trim().isEmpty ||
-                            v.contains('@') ||
-                            v.trim().length > 150
-                        ? 'Хэрэглэгчийн нэр оруулна уу. @ тэмдэг ашиглахгүй.'
-                        : null,
+                        v.trim().isEmpty ||
+                        v.contains('@') ||
+                        v.trim().length > 150
+                    ? 'Хэрэглэгчийн нэр оруулна уу. @ тэмдэг ашиглахгүй.'
+                    : null,
                 decoration: const InputDecoration(
                   labelText: 'Хэрэглэгчийн нэр',
                   prefixIcon: Icon(Icons.account_circle_outlined),
@@ -131,13 +142,14 @@ class _RegisterPageState extends State<RegisterPage> {
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
                 validator: (v) =>
-                    v == null ||
-                            !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
-                                .hasMatch(v.trim())
-                        ? 'И-мэйл хаягаа зөв оруулна уу.'
-                        : null,
+                    v != null &&
+                        v.trim().isNotEmpty &&
+                        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                            .hasMatch(v.trim())
+                    ? 'И-мэйл хаягаа зөв оруулна уу.'
+                    : null,
                 decoration: const InputDecoration(
-                  labelText: 'И-мэйл',
+                  labelText: 'И-мэйл (сонголтоор)',
                   prefixIcon: Icon(Icons.email_outlined),
                 ),
               ),

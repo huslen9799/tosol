@@ -54,6 +54,7 @@ class SessionClient extends http.BaseClient {
 class ApiClient {
   final SessionClient client;
   final String baseUrl;
+  VoidCallback? onInvalidToken;
   String? _registrationToken;
   ApiClient({SessionClient? client, String? baseUrl})
     : client = client ?? SessionClient(),
@@ -68,6 +69,7 @@ class ApiClient {
     Map<String, dynamic>? body,
     Map<String, String>? query,
     Duration timeout = const Duration(seconds: 25),
+    bool retryInvalidToken = false,
   }) async {
     final request = http.Request(method, uri(path, query));
     request.headers['Content-Type'] = 'application/json';
@@ -90,6 +92,25 @@ class ApiClient {
       }
       if (path == 'verify/' || path == 'logout/') _registrationToken = null;
       return data;
+    } on ApiException catch (error) {
+      if (!retryInvalidToken &&
+          error.status == 401 &&
+          RegExp(
+            r'^invalid token\.?$',
+            caseSensitive: false,
+          ).hasMatch(error.message.trim())) {
+        client.token = null;
+        onInvalidToken?.call();
+        return this.request(
+          method,
+          path,
+          body: body,
+          query: query,
+          timeout: timeout,
+          retryInvalidToken: true,
+        );
+      }
+      rethrow;
     } on TimeoutException {
       throw const ApiException('Холболтын хугацаа дууслаа. Дахин оролдоно уу.');
     } on SocketException {

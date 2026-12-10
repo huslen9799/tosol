@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import timedelta
 
@@ -14,6 +15,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from .models import PasswordResetCode
+
+logger = logging.getLogger(__name__)
 
 
 class ResetThrottle(AnonRateThrottle):
@@ -54,6 +57,11 @@ def change_password(request):
 @throttle_classes([ResetThrottle])
 @transaction.atomic
 def forgot_password(request):
+    if not settings.EMAIL_AUTH_ENABLED:
+        return Response(
+            {"message": "Имэйлээр нууц үг сэргээх түр унтраалттай. Нэвтэрч чадвал профайлаас хуучин нууц үгээрээ солино уу."},
+            status=503,
+        )
     email = str(request.data.get("email", "")).strip().lower()
     result = {"message": "Бүртгэлтэй и-мэйл бол сэргээх код илгээгдэнэ. Код 10 минут хүчинтэй.", "reset_token": secrets.token_hex(32)}
     users = list(get_user_model().objects.select_for_update().filter(email__iexact=email, is_active=True)[:2])
@@ -68,6 +76,7 @@ def forgot_password(request):
     try:
         send_mail("Нууц үг сэргээх код", f"Таны нууц үг сэргээх код: {code}\nКод 10 минут хүчинтэй. Та хүсэлт гаргаагүй бол энэ кодыг ашиглахгүй байж болно.", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
     except Exception:
+        logger.exception("Password reset email delivery failed")
         return Response({"message": "И-мэйл илгээж чадсангүй. Дахин оролдоно уу."}, status=503)
     PasswordResetCode.objects.filter(user=user).delete()
     PasswordResetCode.objects.create(user=user, token=result["reset_token"], code_hash=make_password(code), password_snapshot=user.password)

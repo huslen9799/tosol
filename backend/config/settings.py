@@ -283,6 +283,10 @@ if os.environ.get("EMAIL_HOST_PASSWORD"):
     MAILERS["default"]["OPTIONS"]["password"] = os.environ["EMAIL_HOST_PASSWORD"]
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", DEFAULT_FROM_EMAIL)
 
+# Temporarily keep signup and password recovery independent of email delivery.
+# Set EMAIL_AUTH_ENABLED=true only after the email provider is verified.
+EMAIL_AUTH_ENABLED = os.environ.get("EMAIL_AUTH_ENABLED", "false").lower() == "true"
+
 # A Resend API key selects HTTPS delivery for all existing send_mail() calls.
 # This takes precedence over SMTP/EMAIL_BACKEND environment variables.
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
